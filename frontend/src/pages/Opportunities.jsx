@@ -514,10 +514,14 @@ export default function Opportunities({
                                 >
                                     Export selected ({list.selectedCount})
                                 </Dropdown.Item>
+                                {/* ADMIN only. UX guard - GET /opportunities/backup is
+                                    refused (403) for every other role by the backend. */}
+                                {isAdmin && (<>
                                 <Dropdown.Divider />
                                 <Dropdown.Item as="button" onClick={handleBackup} disabled={backingUp}>
                                     {backingUp ? "Preparing backup..." : "Backup Opportunities (all, every field)"}
                                 </Dropdown.Item>
+                                </>)}
                                 <Dropdown.Divider />
                                 <Dropdown.ItemText className="small text-muted">
                                     Includes the {columns.visibleColumns.length} visible column(s) -

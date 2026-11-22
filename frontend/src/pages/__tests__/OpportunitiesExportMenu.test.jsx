@@ -56,7 +56,7 @@ async function openExportMenu() {
 
 beforeEach(() => {
     vi.clearAllMocks();
-    localStorage.setItem("role", "EMPLOYEE");
+    localStorage.setItem("role", "ADMIN");
     opportunityService.getAllOpportunities.mockResolvedValue({
         content: [{ id: 1, title: "Acme Ltd", lead: { companyName: "Acme Ltd" } }],
         totalPages: 1,
@@ -84,6 +84,16 @@ describe("Opportunities Export menu", () => {
         expect(screen.getByText(/Backup Opportunities/)).toBeTruthy();
         // the toggle reports it is open (what a user / Bootstrap CSS keys off)
         expect(screen.getByRole("button", { name: "Export" }).getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it.each(["EMPLOYEE", "MANAGER"])("hides Backup Opportunities from %s but keeps the other export options", async (role) => {
+        localStorage.setItem("role", role);
+        renderPage();
+        await openExportMenu();
+
+        expect(await screen.findByText(/Export all matching/)).toBeTruthy();
+        expect(screen.getByText(/Export selected/)).toBeTruthy();
+        expect(screen.queryByText(/Backup Opportunities/)).toBeNull();
     });
 
     it("keeps the existing 'Export all matching' action working", async () => {
