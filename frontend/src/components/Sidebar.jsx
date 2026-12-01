@@ -96,6 +96,14 @@ export default function Sidebar() {
 
     if (role === "ADMIN") {
 
+        // Prospects / Enrichment is for administrators only; listed above
+        // Leads because prospects come before them.
+        menuItems.splice(1, 0, {
+            name: "Prospects",
+            path: "/prospects",
+            icon: "bi-person-vcard-fill",
+        });
+
         menuItems.push({
             name: "Employees",
             path: "/employees",

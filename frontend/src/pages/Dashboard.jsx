@@ -11,6 +11,7 @@ import { formatDateTime } from "../utils/formatDate";
 
 import { getDashboardStats } from "../services/dashboardService";
 import OpportunityAlerts from "../components/OpportunityAlerts";
+import ProspectSummary from "../components/prospects/ProspectSummary";
 
 export default function Dashboard() {
 
@@ -203,6 +204,9 @@ const employeeName =
             </div>
 
         </div>
+
+        {role === "ADMIN" && <ProspectSummary />}
+
                 {/* Quick Actions */}
 
 <div className="card shadow-sm border-0 mt-4">

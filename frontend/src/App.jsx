@@ -54,6 +54,11 @@ import Unresponsive from "./pages/Unresponsive";
 import Invalid from "./pages/Invalid";
 import Inactive from "./pages/Inactive";
 import LeadCategories from "./pages/LeadCategories";
+import Prospects from "./pages/Prospects";
+import ProspectDetails from "./pages/ProspectDetails";
+import ProspectImport from "./pages/ProspectImport";
+import ProspectImports from "./pages/ProspectImports";
+import ConvertProspect from "./pages/ConvertProspect";
 
 
 function App() {
@@ -91,6 +96,15 @@ function App() {
                         path="/dashboard"
                         element={<Dashboard />}
                     />
+
+                    {/* Prospects / Enrichment - administrators only (the
+                        backend refuses every other role). */}
+                    <Route path="/prospects" element={<AdminRoute><Prospects /></AdminRoute>} />
+                    <Route path="/prospects/import" element={<AdminRoute><ProspectImport /></AdminRoute>} />
+                    <Route path="/prospects/imports" element={<AdminRoute><ProspectImports /></AdminRoute>} />
+                    <Route path="/prospects/imports/:id" element={<AdminRoute><ProspectImports /></AdminRoute>} />
+                    <Route path="/prospects/:id" element={<AdminRoute><ProspectDetails /></AdminRoute>} />
+                    <Route path="/prospects/:id/convert" element={<AdminRoute><ConvertProspect /></AdminRoute>} />
 
                     {/* Leads */}
                     <Route

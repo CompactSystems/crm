@@ -22,6 +22,12 @@ const STATUS_COLORS = {
     COMPLETED: "success",
     MISSED: "danger",
     CANCELLED: "secondary",
+
+    // Prospects
+    UNCONTACTED: "secondary",
+    INTERESTED: "success",
+    NOT_INTERESTED: "danger",
+    CONVERTED: "dark",
 };
 
 // For callers that need the color only (e.g. a badge showing a count,
