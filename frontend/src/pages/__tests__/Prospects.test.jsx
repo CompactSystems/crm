@@ -39,7 +39,7 @@ import ProspectImport from "../ProspectImport";
 import ProspectDetails from "../ProspectDetails";
 import ConvertProspect from "../ConvertProspect";
 import Sidebar from "../../components/Sidebar";
-import AdminRoute from "../../routes/AdminRoute";
+import ProspectsRoute from "../../routes/ProspectsRoute";
 import { safeExternalUrl } from "../../utils/prospects";
 
 beforeEach(() => {
@@ -85,17 +85,28 @@ const row = (over = {}) => ({
 
 const page = (content, total = content.length) => ({ content, totalElements: total, totalPages: total ? 1 : 0 });
 
-describe("Prospects is for administrators only", () => {
+describe("Prospects is for administrators and employees", () => {
 
-    it.each(["MANAGER", "EMPLOYEE"])("hides the menu entry from %s and redirects the page", (role) => {
+    it.each(["MANAGER"])("hides the menu entry from %s and redirects the page", (role) => {
         localStorage.setItem("role", role);
         render(<MemoryRouter><Sidebar /></MemoryRouter>);
         expect(screen.queryByText("Prospects")).toBeNull();
         cleanup();
 
-        at("/prospects", "/prospects", <AdminRoute><Prospects /></AdminRoute>);
+        at("/prospects", "/prospects", <ProspectsRoute><Prospects /></ProspectsRoute>);
         expect(screen.getByTestId("location").textContent).toBe("/dashboard");
         expect(prospects.getProspects).not.toHaveBeenCalled();
+    });
+
+    it("shows the menu entry and the page to an employee", () => {
+        localStorage.setItem("role", "EMPLOYEE");
+        render(<MemoryRouter><Sidebar /></MemoryRouter>);
+        expect(screen.getByText("Prospects")).toBeTruthy();
+        cleanup();
+        prospects.getProspects.mockResolvedValue(page([]));
+        at("/prospects", "/prospects", <ProspectsRoute><Prospects /></ProspectsRoute>);
+        expect(screen.queryByTestId("location")).toBeNull();
+        expect(prospects.getProspects).toHaveBeenCalled();
     });
 
     it("shows the menu entry to an administrator", () => {

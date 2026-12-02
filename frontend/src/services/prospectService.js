@@ -1,6 +1,6 @@
 import api, { requestExport, toListParams, withRowCount } from "./api";
 
-// Prospects / Enrichment - every endpoint is ADMIN only on the backend.
+// Prospects / Enrichment - every endpoint is ADMIN / EMPLOYEE only on the backend.
 
 // An import reads and checks thousands of rows; it needs longer than the
 // default request timeout.

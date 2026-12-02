@@ -7,7 +7,7 @@ const link = (filters) => `/prospects?filters=${encodeURIComponent(JSON.stringif
 
 const open = (status) => link({ outreachStatus: [status], conversion: "NOT_CONVERTED" });
 
-// The ADMIN-only Prospects section of the dashboard. It loads on its own, so it
+// The ADMIN / EMPLOYEE Prospects section of the dashboard. It loads on its own, so it
 // never affects the CRM's other dashboard numbers. The Dashboard renders it for
 // administrators only, and the backend refuses everyone else.
 export default function ProspectSummary() {

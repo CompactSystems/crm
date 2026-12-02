@@ -27,6 +27,7 @@ import FollowUpDetails from "./pages/FollowUpDetails";
 import MainLayout from "./layouts/MainLayout";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import AdminRoute from "./routes/AdminRoute";
+import ProspectsRoute from "./routes/ProspectsRoute";
 import ManagerOrAdminRoute from "./routes/ManagerOrAdminRoute";
 import ConvertCustomer from "./pages/ConvertCustomer";
 
@@ -97,14 +98,14 @@ function App() {
                         element={<Dashboard />}
                     />
 
-                    {/* Prospects / Enrichment - administrators only (the
+                    {/* Prospects / Enrichment - administrators and employees only (the
                         backend refuses every other role). */}
-                    <Route path="/prospects" element={<AdminRoute><Prospects /></AdminRoute>} />
-                    <Route path="/prospects/import" element={<AdminRoute><ProspectImport /></AdminRoute>} />
-                    <Route path="/prospects/imports" element={<AdminRoute><ProspectImports /></AdminRoute>} />
-                    <Route path="/prospects/imports/:id" element={<AdminRoute><ProspectImports /></AdminRoute>} />
-                    <Route path="/prospects/:id" element={<AdminRoute><ProspectDetails /></AdminRoute>} />
-                    <Route path="/prospects/:id/convert" element={<AdminRoute><ConvertProspect /></AdminRoute>} />
+                    <Route path="/prospects" element={<ProspectsRoute><Prospects /></ProspectsRoute>} />
+                    <Route path="/prospects/import" element={<ProspectsRoute><ProspectImport /></ProspectsRoute>} />
+                    <Route path="/prospects/imports" element={<ProspectsRoute><ProspectImports /></ProspectsRoute>} />
+                    <Route path="/prospects/imports/:id" element={<ProspectsRoute><ProspectImports /></ProspectsRoute>} />
+                    <Route path="/prospects/:id" element={<ProspectsRoute><ProspectDetails /></ProspectsRoute>} />
+                    <Route path="/prospects/:id/convert" element={<ProspectsRoute><ConvertProspect /></ProspectsRoute>} />
 
                     {/* Leads */}
                     <Route

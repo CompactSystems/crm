@@ -94,15 +94,17 @@ export default function Sidebar() {
 
     ];
 
-    if (role === "ADMIN") {
-
-        // Prospects / Enrichment is for administrators only; listed above
-        // Leads because prospects come before them.
+    // Prospects / Enrichment is for administrators and employees; listed above
+    // Leads because prospects come before them.
+    if (role === "ADMIN" || role === "EMPLOYEE") {
         menuItems.splice(1, 0, {
             name: "Prospects",
             path: "/prospects",
             icon: "bi-person-vcard-fill",
         });
+    }
+
+    if (role === "ADMIN") {
 
         menuItems.push({
             name: "Employees",

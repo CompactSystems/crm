@@ -36,7 +36,13 @@ describe("Dashboard prospect summary", () => {
         expect(await screen.findByText("16.7%")).toBeTruthy();
     });
 
-    it.each(["MANAGER", "EMPLOYEE"])("is neither shown to nor requested for %s", async (role) => {
+    it("is shown to an employee", async () => {
+        localStorage.setItem("role", "EMPLOYEE");
+        render(<MemoryRouter><Dashboard /></MemoryRouter>);
+        expect(await screen.findByText("16.7%")).toBeTruthy();
+    });
+
+    it.each(["MANAGER"])("is neither shown to nor requested for %s", async (role) => {
         localStorage.setItem("role", role);
         render(<MemoryRouter><Dashboard /></MemoryRouter>);
         await screen.findByText("Quick Actions");

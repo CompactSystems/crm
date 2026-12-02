@@ -205,7 +205,7 @@ const employeeName =
 
         </div>
 
-        {role === "ADMIN" && <ProspectSummary />}
+        {(role === "ADMIN" || role === "EMPLOYEE") && <ProspectSummary />}
 
                 {/* Quick Actions */}
 
