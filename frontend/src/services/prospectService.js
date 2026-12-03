@@ -30,11 +30,14 @@ export const getConversionDraft = async (id) => (await api.get(`/prospects/${id}
 // `lead` is the completed Lead form, in the same shape POST /leads takes.
 export const convertProspect = async (id, lead) => (await api.post(`/prospects/${id}/convert`, lead)).data;
 
-export const exportProspects = async ({ sort = null, filters = {}, selection = null } = {}) => {
+// columns: the table's visible column keys, in displayed order - the file
+// contains exactly those columns. Left out, the server writes its full default set.
+export const exportProspects = async ({ sort = null, filters = {}, selection = null, columns = null } = {}) => {
     const response = await requestExport("/prospects/export", {
         sortBy: sort?.field || undefined,
         sortDir: sort?.dir || undefined,
         ...filters,
+        columns: columns && columns.length > 0 ? columns.join(",") : undefined,
     }, selection);
     return withRowCount(response);
 };

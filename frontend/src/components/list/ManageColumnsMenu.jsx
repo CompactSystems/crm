@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
-export default function ManageColumnsMenu({ allColumns, visibleKeys, onToggle, onReset }) {
+// onSelectAll / onDeselectAll are optional: the two buttons only show on pages
+// that pass them.
+export default function ManageColumnsMenu({
+    allColumns, visibleKeys, onToggle, onReset, onSelectAll, onDeselectAll
+}) {
 
     const [open, setOpen] = useState(false);
     const ref = useRef(null);
@@ -47,6 +51,21 @@ export default function ManageColumnsMenu({ allColumns, visibleKeys, onToggle, o
                             Reset
                         </button>
                     </div>
+
+                    {(onSelectAll || onDeselectAll) && (
+                        <div className="d-flex gap-3 mb-2">
+                            {onSelectAll && (
+                                <button type="button" className="btn btn-sm btn-link p-0" onClick={onSelectAll}>
+                                    Select All
+                                </button>
+                            )}
+                            {onDeselectAll && (
+                                <button type="button" className="btn btn-sm btn-link p-0" onClick={onDeselectAll}>
+                                    Deselect All
+                                </button>
+                            )}
+                        </div>
+                    )}
 
                     {allColumns.map((col) => (
 

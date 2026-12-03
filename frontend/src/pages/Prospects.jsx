@@ -162,7 +162,15 @@ export default function Prospects() {
         list.clearFilters();
     }
 
+    // The file holds exactly the columns the table shows (Columns menu).
+    const noColumns = columns.visibleColumns.length === 0;
+
     async function handleExport(selectedOnly) {
+
+        if (noColumns) {
+            alert("Select at least one column to export.");
+            return;
+        }
 
         setExporting(true);
 
@@ -172,6 +180,7 @@ export default function Prospects() {
                 sort: list.sort,
                 filters: { search: list.search || undefined, ...list.filters },
                 selection: selectedOnly ? list.selection : null,
+                columns: columns.visibleColumns.map((c) => c.key),
             });
 
             downloadBlob(blob, "prospects.xlsx");
@@ -300,6 +309,8 @@ export default function Prospects() {
                             visibleKeys={columns.visibleKeys}
                             onToggle={columns.toggleColumn}
                             onReset={columns.resetColumns}
+                            onSelectAll={columns.selectAllColumns}
+                            onDeselectAll={columns.deselectAllColumns}
                         />
 
                         <button
@@ -313,18 +324,27 @@ export default function Prospects() {
                             <button
                                 className="btn btn-outline-secondary dropdown-toggle" type="button"
                                 data-bs-toggle="dropdown" disabled={exporting}
+                                title={noColumns ? "Select at least one column first" : undefined}
                             >
                                 <i className="bi bi-download me-2"></i>Export
                             </button>
                             <ul className="dropdown-menu dropdown-menu-end">
+                                <li className="dropdown-item-text small text-muted">
+                                    {noColumns
+                                        ? "No columns selected - choose columns first"
+                                        : `Exports the ${columns.visibleColumns.length} visible column(s)`}
+                                </li>
                                 <li>
-                                    <button className="dropdown-item" onClick={() => handleExport(false)}>
+                                    <button
+                                        className="dropdown-item" disabled={noColumns}
+                                        onClick={() => handleExport(false)}
+                                    >
                                         Export all matching
                                     </button>
                                 </li>
                                 <li>
                                     <button
-                                        className="dropdown-item" disabled={list.selectedCount === 0}
+                                        className="dropdown-item" disabled={noColumns || list.selectedCount === 0}
                                         onClick={() => handleExport(true)}
                                     >
                                         Export selected ({list.selectedCount})
@@ -361,7 +381,7 @@ export default function Prospects() {
                 actions={[
                     {
                         key: "export", label: "Export Selected", icon: "bi-download",
-                        variant: "btn-outline-secondary", onClick: () => handleExport(true), disabled: exporting
+                        variant: "btn-outline-secondary", onClick: () => handleExport(true), disabled: exporting || noColumns
                     },
                     {
                         key: "assign", label: "Assign", icon: "bi-person-check",

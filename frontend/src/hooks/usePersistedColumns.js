@@ -56,7 +56,20 @@ export default function usePersistedColumns(storageKey, allColumns, defaultVisib
         setVisibleKeys(defaultVisibleKeys);
     }
 
+    // Select All / Deselect All for the chooser. Deselect All is allowed to
+    // leave nothing visible; a saved empty list is ignored on the next load
+    // (the defaults come back), as it always was.
+    function selectAllColumns() {
+        setVisibleKeys(allColumns.map((c) => c.key));
+    }
+
+    function deselectAllColumns() {
+        setVisibleKeys([]);
+    }
+
     const visibleColumns = allColumns.filter((col) => visibleKeys.includes(col.key));
 
-    return { allColumns, visibleKeys, visibleColumns, toggleColumn, resetColumns };
+    return {
+        allColumns, visibleKeys, visibleColumns, toggleColumn, resetColumns, selectAllColumns, deselectAllColumns
+    };
 }
