@@ -45,6 +45,7 @@ export default function EditOpportunity() {
         legacyLostNoReason: false,
         // The Opportunity's own contact details and line items - edited here
         // independently of the original Lead.
+        companyName: "",
         contactPerson: "",
         contactPhone: "",
         contactEmail: "",
@@ -80,6 +81,8 @@ export default function EditOpportunity() {
             setNextFollowUpDate(data.nextFollowUpDate || null);
 
             const details = {
+                // Stored on the Lead; edited here and saved with the Opportunity.
+                companyName: data.lead?.companyName || "",
                 contactPerson: data.contactPerson || "",
                 contactPhone: data.contactPhone || "",
                 contactEmail: data.contactEmail || "",
@@ -155,6 +158,7 @@ export default function EditOpportunity() {
                 // The Opportunity's own details. Sent only once loaded, so a
                 // failed load can never blank them (null = keep as is).
                 ...(originalDetails ? {
+                    companyName: form.companyName,
                     contactPerson: form.contactPerson,
                     contactPhone: form.contactPhone,
                     contactEmail: form.contactEmail,

@@ -202,7 +202,7 @@ export default function OpportunityForm({
                 {!isConversion && (
                     <p className="text-muted small mb-3">
                         The values this opportunity was converted from. The contact details, products and
-                        batteries below belong to the opportunity and can be changed without touching the lead.
+                        batteries below belong to the opportunity and can be changed without touching the lead. The company name is stored on the lead, so correcting it here corrects it there too.
                     </p>
                 )}
 
@@ -211,14 +211,31 @@ export default function OpportunityForm({
                     <div className="col-md-6 mb-3">
 
                         <label className="form-label fw-bold">
-                            Company
+                            Company{!isConversion && requiredDetails.companyName ? " *" : ""}
                         </label>
 
-                        <input
-                            className="form-control"
-                            value={lead?.companyName || ""}
-                            disabled
-                        />
+                        {isConversion ? (
+                            <input
+                                className="form-control"
+                                value={lead?.companyName || ""}
+                                disabled
+                            />
+                        ) : (
+                            // Editable on an existing Opportunity: the name is
+                            // stored on the Lead, so correcting it here updates
+                            // every Opportunity and Lead view.
+                            <>
+                                <input
+                                    className={`form-control${detailErrors.companyName ? " is-invalid" : ""}`}
+                                    name="companyName"
+                                    value={form.companyName || ""}
+                                    onChange={handleChange}
+                                />
+                                {detailErrors.companyName && (
+                                    <div className="invalid-feedback" role="alert">{detailErrors.companyName}</div>
+                                )}
+                            </>
+                        )}
 
                     </div>
 

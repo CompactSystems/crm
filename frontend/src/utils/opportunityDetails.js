@@ -9,6 +9,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function requiredOpportunityDetails(original) {
 
     return {
+        companyName: !!original?.companyName,
         contactPerson: !!original?.contactPerson,
         contactPhone: !!original?.contactPhone,
         products: (original?.products || []).length > 0,
@@ -25,9 +26,14 @@ export function opportunityDetailErrors(form, original) {
     const required = requiredOpportunityDetails(original);
     const errors = {};
 
+    const company = (form.companyName || "").trim();
     const person = (form.contactPerson || "").trim();
     const phone = (form.contactPhone || "").trim();
     const email = (form.contactEmail || "").trim();
+
+    if (required.companyName && !company) {
+        errors.companyName = "Company Name is required.";
+    }
 
     if (required.contactPerson && !person) {
         errors.contactPerson = "Contact Person is required.";
