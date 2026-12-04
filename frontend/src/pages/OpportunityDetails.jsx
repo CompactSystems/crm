@@ -226,7 +226,7 @@ export default function OpportunityDetails() {
                     title: !isWon ? "Only WON opportunities can be converted to customers." : "",
                     onClick: () => navigate(`/customers/convert/${opportunity.id}`, { state: returnState }),
                 }}
-                onEdit={() => navigate(`/opportunities/edit/${opportunity.id}`, { state: returnState })}
+                onEdit={isAdmin ? () => navigate(`/opportunities/edit/${opportunity.id}`, { state: returnState }) : undefined}
                 menuItems={isAdmin ? [
                     {
                         label: "Delete Opportunity",
@@ -395,12 +395,14 @@ export default function OpportunityDetails() {
 
                     <div className="d-flex flex-wrap gap-2">
 
+                        {isAdmin && (
                         <button
                             className="btn btn-sm btn-warning"
                             onClick={() => navigate(`/opportunities/edit/${opportunity.id}`, { state: returnState })}
                         >
                             Update date / stage
                         </button>
+                        )}
 
                         <button
                             className="btn btn-sm btn-outline-secondary"
@@ -435,12 +437,14 @@ export default function OpportunityDetails() {
                             Schedule follow-up
                         </button>
 
+                        {isAdmin && (
                         <button
                             className="btn btn-sm btn-outline-secondary"
                             onClick={() => navigate(`/opportunities/edit/${opportunity.id}`, { state: returnState })}
                         >
                             Edit opportunity
                         </button>
+                        )}
 
                     </div>
 

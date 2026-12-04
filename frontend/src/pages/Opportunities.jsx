@@ -593,11 +593,11 @@ export default function Opportunities({
                 sort={list.sort}
                 onSortChange={list.toggleSort}
                 onRowClick={(row) => navigate(`/opportunities/${row.id}`, { state: { from: location.pathname + location.search } })}
-                renderActions={(row) => (
+                renderActions={isAdmin ? (row) => (
                     <RowActionsMenu
                         items={[{
-                            // The backend decides whether this user may edit it
-                            // (OPPORTUNITY_MANAGE within their scope).
+                            // Editing an Opportunity is ADMIN only (the backend
+                            // returns 403 for any other role).
                             label: "Edit Opportunity",
                             icon: "bi-pencil",
                             onClick: () => navigate(`/opportunities/edit/${row.id}`, {
@@ -605,7 +605,7 @@ export default function Opportunities({
                             }),
                         }]}
                     />
-                )}
+                ) : undefined}
             />
 
             <ListPagination
