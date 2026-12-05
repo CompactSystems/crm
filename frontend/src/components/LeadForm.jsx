@@ -36,6 +36,7 @@ import DropdownAddManage from "./DropdownAddManage";
 import MultiItemQuantitySelector from "./MultiItemQuantitySelector";
 import DuplicateLeadWarning from "./DuplicateLeadWarning";
 import BritishDateInput from "./inputs/BritishDateInput";
+import { amcRangeError } from "../utils/amc";
 
 export default function LeadForm({
 
@@ -276,6 +277,58 @@ export default function LeadForm({
 
     {lineItemErrors.batteries && (
         <div className="invalid-feedback d-block" role="alert">{lineItemErrors.batteries}</div>
+    )}
+
+</div>
+
+<div className="mb-3">
+
+    <label className="form-label">
+        AMC Details
+    </label>
+
+    <div className="row g-2">
+
+        <div className="col-md-6">
+
+            <label className="form-label small text-muted mb-1" htmlFor="amcFromDate">
+                AMC From Date
+            </label>
+
+            <BritishDateInput
+                id="amcFromDate"
+                className="form-control"
+                name="amcFromDate"
+                aria-label="AMC From Date"
+                value={form.amcFromDate || ""}
+                onChange={handleChange}
+            />
+
+        </div>
+
+        <div className="col-md-6">
+
+            <label className="form-label small text-muted mb-1" htmlFor="amcToDate">
+                AMC To Date
+            </label>
+
+            <BritishDateInput
+                id="amcToDate"
+                className="form-control"
+                name="amcToDate"
+                aria-label="AMC To Date"
+                value={form.amcToDate || ""}
+                onChange={handleChange}
+            />
+
+        </div>
+
+    </div>
+
+    {amcRangeError(form.amcFromDate, form.amcToDate) && (
+        <div className="invalid-feedback d-block" role="alert">
+            {amcRangeError(form.amcFromDate, form.amcToDate)}
+        </div>
     )}
 
 </div>

@@ -54,6 +54,14 @@ const ALL_CUSTOMER_COLUMNS = [
     { key: "industry", label: "Industry", render: (row) => row.opportunity?.lead?.industry?.name || "-" },
     { key: "opportunity", label: "Opportunity", render: (row) => row.opportunity?.title || "-" },
     {
+        key: "amcFromDate", label: "AMC From Date",
+        render: (row) => formatDate(row.opportunity?.lead?.amcFromDate)
+    },
+    {
+        key: "amcToDate", label: "AMC To Date",
+        render: (row) => formatDate(row.opportunity?.lead?.amcToDate)
+    },
+    {
         key: "value", label: "Value",
         render: (row) => (row.opportunity?.productValue != null
             ? `₹${Number(row.opportunity.productValue).toLocaleString("en-IN")}` : "-")

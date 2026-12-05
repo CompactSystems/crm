@@ -15,6 +15,7 @@ import WhatsAppConsentPanel from "../components/whatsapp/WhatsAppConsentPanel";
 import { getLeadById, deleteLead, getLeadDeleteImpact } from "../services/leadService";
 import { describeDeleteImpact } from "../utils/deleteImpact";
 import { formatDate, formatDateTime } from "../utils/formatDate";
+import { formatAmcPeriod } from "../utils/amc";
 import useEmailAccess from "../hooks/useEmailAccess";
 
 export default function LeadDetails() {
@@ -205,6 +206,13 @@ export default function LeadDetails() {
                                             .map(lb => `${lb.battery?.name} (${lb.quantity})`)
                                             .join(", ")
                                         : ""}
+                                />
+                            </div>
+
+                            <div className="col-md-6">
+                                <DetailField
+                                    label="AMC Period"
+                                    value={formatAmcPeriod(lead?.amcFromDate, lead?.amcToDate)}
                                 />
                             </div>
 

@@ -27,6 +27,13 @@ describe("opportunity report dates", () => {
         expect(render("updatedAt")).toBe("07/06/2030");
     });
 
+    it("shows the AMC dates of the linked Lead as dd/MM/yyyy, '-' when absent", () => {
+        const amc = { ...row, lead: { amcFromDate: "2030-04-01", amcToDate: null } };
+        const col = (k) => ALL_OPPORTUNITY_COLUMNS.find((c) => c.key === k);
+        expect(col("amcFromDate").render(amc)).toBe("01/04/2030");
+        expect(col("amcToDate").render(amc)).toBe("-");
+    });
+
     it("shows the next follow-up as dd/MM/yyyy HH:mm", () => {
         expect(render("nextFollowUp")).toBe("04/05/2030 09:30");
     });
@@ -40,6 +47,6 @@ describe("opportunity report dates", () => {
         const dateColumns = ALL_OPPORTUNITY_COLUMNS
             .filter((c) => /date|follow-up|created|modified/i.test(c.label))
             .map((c) => c.key);
-        expect(dateColumns.sort()).toEqual(["createdAt", "date", "nextFollowUp", "postponedReviewDate", "updatedAt"].sort());
+        expect(dateColumns.sort()).toEqual(["amcFromDate", "amcToDate", "createdAt", "date", "nextFollowUp", "postponedReviewDate", "updatedAt"].sort());
     });
 });

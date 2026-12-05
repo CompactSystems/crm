@@ -22,6 +22,7 @@ import { subStatusLabel, nextActionPayload } from "../components/workflowConstan
 import { getAllActivityTypes } from "../services/activityTypeService";
 import { describeDeleteImpact } from "../utils/deleteImpact";
 import { formatDate, formatDateTime } from "../utils/formatDate";
+import { formatAmcPeriod } from "../utils/amc";
 import { describeLineItems } from "../utils/lineItems";
 import BritishDateInput from "../components/inputs/BritishDateInput";
 import BritishDateTimeInput from "../components/inputs/BritishDateTimeInput";
@@ -566,6 +567,13 @@ export default function OpportunityDetails() {
                                     value={opportunity.opportunityBatteries?.length > 0
                                         ? describeLineItems(opportunity.opportunityBatteries, "battery")
                                         : ""}
+                                />
+                            </div>
+
+                            <div className="col-md-6">
+                                <DetailField
+                                    label="AMC Period"
+                                    value={formatAmcPeriod(lead?.amcFromDate, lead?.amcToDate)}
                                 />
                             </div>
 

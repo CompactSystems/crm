@@ -70,6 +70,14 @@ export const ALL_OPPORTUNITY_COLUMNS = [
         render: (row) => describeLineItems(row.opportunityBatteries, "battery")
     },
     {
+        key: "amcFromDate", label: "AMC From Date",
+        render: (row) => formatDate(row.lead?.amcFromDate)
+    },
+    {
+        key: "amcToDate", label: "AMC To Date",
+        render: (row) => formatDate(row.lead?.amcToDate)
+    },
+    {
         key: "value", label: "Value", sortable: true, sortKey: "value",
         // An older opportunity saved without a value shows that, not ₹0.
         render: (row) => (row.productValue === null || row.productValue === undefined

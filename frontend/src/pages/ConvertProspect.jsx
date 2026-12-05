@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import PageHeader from "../components/PageHeader";
 import LeadForm from "../components/LeadForm";
+import { amcRangeError } from "../utils/amc";
 import LoadingState from "../components/ui/LoadingState";
 import useListReturn from "../hooks/useListReturn";
 import { convertProspect, getConversionDraft } from "../services/prospectService";
@@ -37,6 +38,8 @@ function toForm(draft) {
         leadStatus: draft.leadStatus || "NEW",
         invalidReason: "",
         contactDeadline: "",
+        amcFromDate: "",
+        amcToDate: "",
         assignedEmployeeId: value("assignedEmployeeId"),
     };
 
@@ -118,7 +121,9 @@ function ConvertProspectForm({ id }) {
         e.preventDefault();
         setTriedToSave(true);
 
-        if (savingRef.current || Object.keys(lineItemErrors(form, { productRequired: true })).length > 0) {
+        if (savingRef.current
+            || Object.keys(lineItemErrors(form, { productRequired: true })).length > 0
+            || amcRangeError(form.amcFromDate, form.amcToDate)) {
             return;
         }
 
@@ -130,6 +135,8 @@ function ConvertProspectForm({ id }) {
 
             const result = await convertProspect(id, {
                 ...form,
+                amcFromDate: form.amcFromDate || null,
+                amcToDate: form.amcToDate || null,
                 assignedEmployeeId: Number(form.assignedEmployeeId),
                 products: toRequestItems(form.products, "productId"),
                 batteries: toRequestItems(form.batteries, "batteryId")

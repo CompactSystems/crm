@@ -4,6 +4,7 @@ import PageHeader from "../components/PageHeader";
 import LeadForm from "../components/LeadForm";
 import { createLead } from "../services/leadService";
 import { lineItemErrors, toRequestItems } from "../utils/lineItems";
+import { amcRangeError } from "../utils/amc";
 
 export default function AddLead() {
 
@@ -49,6 +50,9 @@ export default function AddLead() {
         invalidReason: "",
         contactDeadline: "",
 
+        amcFromDate: "",
+        amcToDate: "",
+
         assignedEmployeeId:
             role === "ADMIN"
                 ? ""
@@ -79,7 +83,8 @@ export default function AddLead() {
 
         setTriedToSave(true);
 
-        if (Object.keys(lineItemErrors(form, { productRequired: true })).length > 0) {
+        if (Object.keys(lineItemErrors(form, { productRequired: true })).length > 0
+            || amcRangeError(form.amcFromDate, form.amcToDate)) {
             return;
         }
 
@@ -89,6 +94,8 @@ export default function AddLead() {
 
             await createLead({
                 ...form,
+                amcFromDate: form.amcFromDate || null,
+                amcToDate: form.amcToDate || null,
                 assignedEmployeeId: Number(form.assignedEmployeeId),
                 products: toRequestItems(form.products, "productId"),
                 batteries: toRequestItems(form.batteries, "batteryId")

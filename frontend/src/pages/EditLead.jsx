@@ -6,6 +6,7 @@ import LeadForm from "../components/LeadForm";
 import LoadingState from "../components/ui/LoadingState";
 import { getLeadById, updateLead } from "../services/leadService";
 import { lineItemErrors, toRequestItems } from "../utils/lineItems";
+import { amcRangeError } from "../utils/amc";
 
 export default function EditLead() {
 
@@ -46,6 +47,8 @@ export default function EditLead() {
         invalidReason: "",
         legacyInvalidNoReason: false,
         contactDeadline: "",
+        amcFromDate: "",
+        amcToDate: "",
 
         assignedEmployeeId: 2
     });
@@ -107,6 +110,8 @@ export default function EditLead() {
                 invalidReason: data.invalidReason || "",
                 legacyInvalidNoReason: data.leadStatus === "INVALID" && !data.invalidReason,
                 contactDeadline: data.contactDeadline || "",
+                amcFromDate: data.amcFromDate || "",
+                amcToDate: data.amcToDate || "",
 
                 assignedEmployeeId:
                     data.assignedEmployee?.id ||
@@ -146,7 +151,8 @@ export default function EditLead() {
 
         setTriedToSave(true);
 
-        if (Object.keys(lineItemErrors(form, itemRules)).length > 0) {
+        if (Object.keys(lineItemErrors(form, itemRules)).length > 0
+            || amcRangeError(form.amcFromDate, form.amcToDate)) {
             return;
         }
 
@@ -156,6 +162,9 @@ export default function EditLead() {
 
             await updateLead(id, {
                 ...form,
+                // Always sent: empty means "cleared", never "leave as is".
+                amcFromDate: form.amcFromDate || null,
+                amcToDate: form.amcToDate || null,
                 products: toRequestItems(form.products, "productId"),
                 batteries: toRequestItems(form.batteries, "batteryId")
             });

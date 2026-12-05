@@ -16,6 +16,7 @@ import {
 } from "../services/customerService";
 import { describeDeleteImpact } from "../utils/deleteImpact";
 import { formatDate, formatDateTime } from "../utils/formatDate";
+import { formatAmcPeriod } from "../utils/amc";
 
 export default function CustomerDetails() {
 
@@ -282,6 +283,7 @@ export default function CustomerDetails() {
                         <DetailField label="Sales Stage" status={opportunity?.salesStage?.name || "-"} />
                         <DetailField label="Product Value" value={formatCurrency(opportunity?.productValue)} />
                         <DetailField label="Expected Closing Date" value={formatDate(opportunity?.expectedClosingDate)} />
+                        <DetailField label="AMC Period" value={formatAmcPeriod(opportunity?.lead?.amcFromDate, opportunity?.lead?.amcToDate)} />
 
                     </SectionCard>
 
