@@ -72,7 +72,9 @@ const LEAD_VALIDITY_OPTIONS = [
     { value: "INVALID", label: "Invalid" },
 ];
 
-const ALL_LEAD_COLUMNS = [
+// Exported only so the column tests can check each renderer.
+// eslint-disable-next-line react-refresh/only-export-components
+export const ALL_LEAD_COLUMNS = [
     {
         key: "companyName", label: "Company", sortable: true, sortKey: "company",
         render: (row) => (
@@ -131,6 +133,9 @@ const ALL_LEAD_COLUMNS = [
         render: (row) =>
             (row.leadBatteries || []).map((lb) => lb.battery?.name).filter(Boolean).join(", ") || "-"
     },
+    // Calendar dates (ISO yyyy-MM-dd from the API) shown as dd/MM/yyyy, "-" when unset.
+    { key: "amcFromDate", label: "AMC From Date", render: (row) => formatDate(row.amcFromDate) },
+    { key: "amcToDate", label: "AMC To Date", render: (row) => formatDate(row.amcToDate) },
     {
         key: "assignedEmployee",
         label: "Assigned Employee",
@@ -151,8 +156,10 @@ const ALL_LEAD_COLUMNS = [
 // by default alongside contact/status/ownership info. The rest (email,
 // lead source, industry, city) stay one click away via Manage Columns
 // instead of crowding the table on first load.
-const DEFAULT_VISIBLE_LEAD_COLUMNS = [
-    "companyName", "contactPerson", "phone", "leadStatus", "products", "batteries", "assignedEmployee", "createdAt"
+// eslint-disable-next-line react-refresh/only-export-components
+export const DEFAULT_VISIBLE_LEAD_COLUMNS = [
+    "companyName", "contactPerson", "phone", "leadStatus", "products", "batteries", "amcFromDate", "amcToDate",
+    "assignedEmployee", "createdAt"
 ];
 
 export default function Leads({
