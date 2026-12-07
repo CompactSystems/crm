@@ -16,10 +16,8 @@ import {
     deleteOpportunity,
     getOpportunityDeleteImpact,
     acknowledgePostponedReminder,
-    returnToInProgress,
-    reassignOpportunity
+    returnToInProgress
 } from "../services/opportunityService";
-import { getAllEmployees } from "../services/employeeService";
 import { subStatusLabel, nextActionPayload } from "../components/workflowConstants";
 import { getAllActivityTypes } from "../services/activityTypeService";
 import { describeDeleteImpact } from "../utils/deleteImpact";
@@ -57,41 +55,6 @@ export default function OpportunityDetails() {
     useEffect(() => {
         loadOpportunity();
     }, []);
-
-    // ADMIN-only reassignment (enforced by the backend too). The assignee is
-    // stored on the linked Lead, so this changes that Lead's assigned employee.
-    const [employees, setEmployees] = useState([]);
-    const [newAssigneeId, setNewAssigneeId] = useState("");
-    const [assignBusy, setAssignBusy] = useState(false);
-    const [assignError, setAssignError] = useState("");
-
-    useEffect(() => {
-        if (!isAdmin) return;
-        getAllEmployees().then(setEmployees).catch(console.error);
-    }, []);
-
-    async function handleReassign() {
-
-        setAssignBusy(true);
-        setAssignError("");
-
-        try {
-
-            await reassignOpportunity(id, Number(newAssigneeId));
-            setNewAssigneeId("");
-            await loadOpportunity();
-
-        } catch (err) {
-
-            setAssignError(err.response?.data?.message || "Unable to reassign this opportunity.");
-
-        } finally {
-
-            setAssignBusy(false);
-
-        }
-
-    }
 
     // "OK" - dismisses the reminder only; the stage stays POSTPONED.
     async function handleAcknowledge() {
@@ -235,7 +198,7 @@ export default function OpportunityDetails() {
     }
 
     const lead = opportunity.lead;
-    const employee = lead?.assignedEmployee;
+    const employee = opportunity.assignedEmployee;
     // Stage behaviour comes from the stage TYPE, so renaming a stage never
     // changes it.
     const stageType = opportunity.salesStage?.stageType;
@@ -699,37 +662,6 @@ export default function OpportunityDetails() {
                         <DetailField label="Email" value={employee?.email} />
                         <DetailField label="Phone" value={employee?.phone} />
                         <DetailField label="Status" status={employee?.isActive ? "Active" : "Inactive"} />
-
-                        {isAdmin && (
-                            <div className="mt-3">
-                                <label className="form-label fw-bold" htmlFor="reassign-employee">Reassign to</label>
-                                <div className="d-flex gap-2">
-                                    <select
-                                        id="reassign-employee"
-                                        className="form-select form-select-sm"
-                                        value={newAssigneeId}
-                                        onChange={(e) => setNewAssigneeId(e.target.value)}
-                                    >
-                                        <option value="">Select employee</option>
-                                        {employees
-                                            .filter((e) => e.isActive !== false && e.id !== employee?.id)
-                                            .map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-                                    </select>
-                                    <button
-                                        className="btn btn-sm btn-primary"
-                                        disabled={!newAssigneeId || assignBusy}
-                                        onClick={handleReassign}
-                                    >
-                                        {assignBusy ? "Saving..." : "Reassign"}
-                                    </button>
-                                </div>
-                                {assignError && <div className="text-danger small mt-1" role="alert">{assignError}</div>}
-                                <div className="text-muted small mt-1">
-                                    The assignee is stored on the linked Lead, so the Lead's assigned employee changes too.
-                                    An existing Customer keeps its own.
-                                </div>
-                            </div>
-                        )}
 
                     </SectionCard>
 

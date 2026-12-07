@@ -24,6 +24,8 @@ vi.mock("../../services/salesStageService", () => ({
     getAllSalesStagesAdmin: vi.fn(), createSalesStage: vi.fn(),
     deleteSalesStage: vi.fn(), activateSalesStage: vi.fn(), updateSalesStage: vi.fn(),
 }));
+const employeesSvc = vi.hoisted(() => ({ getAllEmployees: vi.fn() }));
+vi.mock("../../services/employeeService", () => employeesSvc);
 vi.mock("../../components/ProductBatteryFields", () => ({ default: () => null }));
 vi.mock("../../services/api", () => ({ default: { get: vi.fn(), post: vi.fn() }, toListParams: (x) => x }));
 
@@ -38,7 +40,8 @@ const opportunity = {
     salesStage: { id: 1, name: "IN PROGRESS", stageType: "IN_PROGRESS" },
     leadValidity: "VALID",
     hasNextAction: true,
-    lead: { id: 7, companyName: "Acme Pvt Lt" },
+    lead: { id: 7, companyName: "Acme Pvt Lt", assignedEmployee: { id: 9, name: "Lead Owner" } },
+    assignedEmployee: { id: 1, name: "Alice" },
     contactPerson: "Old Person",
     contactPhone: "1234567890",
     contactEmail: "old@acme.com",
@@ -61,6 +64,10 @@ beforeEach(() => {
     vi.clearAllMocks();
     localStorage.setItem("role", "ADMIN");
     svc.getOpportunityById.mockResolvedValue(opportunity);
+    employeesSvc.getAllEmployees.mockResolvedValue([
+        { id: 1, name: "Alice", isActive: true }, { id: 2, name: "Bob", isActive: true },
+        { id: 3, name: "Gone", isActive: false },
+    ]);
     svc.updateOpportunity.mockResolvedValue({ ...opportunity, salesStage: opportunity.salesStage });
     vi.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -142,6 +149,55 @@ describe("non-admin editing", () => {
         const payload = svc.updateOpportunity.mock.calls[0][1];
         expect(payload).not.toHaveProperty("companyName");
         expect(payload.contactPerson).toBe("Other");
+    });
+});
+
+describe("Opportunity assignment on the edit form", () => {
+
+    it("ADMIN sees the Opportunity's own assignee preselected, changes it, and it is saved", async () => {
+        renderPage();
+
+        const select = await screen.findByLabelText("Assigned Employee");
+        await waitFor(() => expect([...select.options].map((o) => o.text)).toEqual(["Alice", "Bob"]));
+        expect(select.value).toBe("1");   // the Opportunity's own, not the Lead's (9)
+
+        fireEvent.change(select, { target: { name: "assignedEmployeeId", value: "2" } });
+        fireEvent.click(screen.getByRole("button", { name: "Update Opportunity" }));
+
+        await waitFor(() => expect(svc.updateOpportunity).toHaveBeenCalledTimes(1));
+        expect(svc.updateOpportunity.mock.calls[0][1].assignedEmployeeId).toBe(2);
+    });
+
+    it("ADMIN keeps the current assignee when only another field is edited", async () => {
+        renderPage();
+        await screen.findByLabelText("Assigned Employee");
+
+        fireEvent.change(screen.getByDisplayValue("Old Person"), { target: { name: "contactPerson", value: "Other" } });
+        fireEvent.click(screen.getByRole("button", { name: "Update Opportunity" }));
+
+        await waitFor(() => expect(svc.updateOpportunity).toHaveBeenCalledTimes(1));
+        expect(svc.updateOpportunity.mock.calls[0][1].assignedEmployeeId).toBe(1);
+    });
+
+    it.each(["EMPLOYEE", "MANAGER"])("%s gets no assignee control and never sends one", async (role) => {
+        localStorage.setItem("role", role);
+        renderPage();
+        await companyInput();
+
+        expect(screen.queryByLabelText("Assigned Employee")).toBeNull();
+        expect(employeesSvc.getAllEmployees).not.toHaveBeenCalled();
+
+        fireEvent.change(screen.getByDisplayValue("Old Person"), { target: { name: "contactPerson", value: "Other" } });
+        fireEvent.click(screen.getByRole("button", { name: "Update Opportunity" }));
+
+        await waitFor(() => expect(svc.updateOpportunity).toHaveBeenCalledTimes(1));
+        expect(svc.updateOpportunity.mock.calls[0][1]).not.toHaveProperty("assignedEmployeeId");
+    });
+
+    it("the Opportunities list shows the Opportunity's own assignee, not the Lead's", () => {
+        const col = ALL_OPPORTUNITY_COLUMNS.find((c) => c.key === "assignedEmployee");
+        expect(col.render({ assignedEmployee: { name: "Alice" }, lead: { assignedEmployee: { name: "Lead Owner" } } }))
+            .toBe("Alice");
     });
 });
 

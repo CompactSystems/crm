@@ -22,8 +22,8 @@ function opportunityTarget(opp) {
         type: "OPPORTUNITY", leadId: opp.lead?.id ?? null, opportunityId: opp.id,
         companyName: opp.lead?.companyName || null, contactPerson: opp.contactPerson || opp.lead?.contactPerson || null,
         opportunityTitle: opp.title, stage: opp.salesStage?.name || null,
-        assignedEmployeeId: opp.lead?.assignedEmployee?.id ?? null,
-        assignedEmployeeName: opp.lead?.assignedEmployee?.name || null,
+        assignedEmployeeId: opp.assignedEmployee?.id ?? null,
+        assignedEmployeeName: opp.assignedEmployee?.name || null,
     };
 }
 

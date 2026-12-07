@@ -119,7 +119,8 @@ export default function ConvertCustomer() {
                 shippingAddress: form.shippingAddress,
                 gstNumber: form.gstNumber,
 
-                assignedEmployeeId: lead.assignedEmployee.id,
+                // the Opportunity's current owner (the server uses it too)
+                assignedEmployeeId: (opportunity.assignedEmployee || lead.assignedEmployee).id,
 
                 opportunityId: opportunity.id
 

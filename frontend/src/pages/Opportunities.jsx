@@ -141,7 +141,7 @@ export const ALL_OPPORTUNITY_COLUMNS = [
     },
     {
         key: "assignedEmployee", label: "Assigned Employee", sortable: true,
-        render: (row) => row.lead?.assignedEmployee?.name || "-"
+        render: (row) => row.assignedEmployee?.name || "-"
     },
     { key: "industry", label: "Industry", render: (row) => row.lead?.industry?.name || "-" },
     { key: "city", label: "City", render: (row) => row.lead?.city || "-" },

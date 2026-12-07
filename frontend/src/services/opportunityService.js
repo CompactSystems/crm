@@ -24,12 +24,6 @@ export const getOpportunityById = async (id) => {
 
 };
 
-// ADMIN only. An Opportunity's assignee is its Lead's assigned employee.
-export const reassignOpportunity = async (id, employeeId) => {
-    const response = await api.put(`/opportunities/${id}/assigned-employee`, { employeeId });
-    return response.data;
-};
-
 export const updateOpportunity = async (id, data) => {
 
     const response = await api.put(`/opportunities/${id}`, data);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getLeadById } from "../services/leadService";
+import { getAllEmployees } from "../services/employeeService";
 import {
     getAllActivityTypes,
     getAllActivityTypesAdmin,
@@ -56,6 +57,18 @@ export default function OpportunityForm({
 }) {
 
     const role = localStorage.getItem("role");
+
+    // ADMIN only, on the edit page (the form carries assignedEmployeeId there):
+    // reassigns this Opportunity without touching its Lead. The backend
+    // enforces it too.
+    const showAssignedEmployee = role === "ADMIN" && !isConversion && form.assignedEmployeeId !== undefined;
+    const [employees, setEmployees] = useState([]);
+
+    useEffect(() => {
+        if (showAssignedEmployee) {
+            getAllEmployees().then(setEmployees).catch(console.error);
+        }
+    }, [showAssignedEmployee]);
 
     const [lead, setLead] = useState(null);
     const [salesStages, setSalesStages] = useState([]);
@@ -240,6 +253,31 @@ export default function OpportunityForm({
                         )}
 
                     </div>
+
+                    {showAssignedEmployee && (
+                        <div className="col-md-6 mb-3">
+
+                            <label className="form-label fw-bold" htmlFor="opportunity-assigned-employee">
+                                Assigned Employee
+                            </label>
+
+                            <select
+                                id="opportunity-assigned-employee"
+                                className="form-select"
+                                name="assignedEmployeeId"
+                                value={form.assignedEmployeeId}
+                                onChange={handleChange}
+                            >
+                                {/* active employees, plus the current one even if inactive so it stays selected */}
+                                {employees
+                                    .filter((emp) => emp.isActive !== false || String(emp.id) === String(form.assignedEmployeeId))
+                                    .map((emp) => (
+                                        <option key={emp.id} value={emp.id}>{emp.name}</option>
+                                    ))}
+                            </select>
+
+                        </div>
+                    )}
 
                     <div className="col-md-6 mb-3">
 
