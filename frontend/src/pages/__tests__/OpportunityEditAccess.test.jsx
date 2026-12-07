@@ -52,7 +52,7 @@ import OpportunityDetails from "../OpportunityDetails";
 import App from "../../App";
 
 const ROLES = ["ADMIN", "MANAGER", "EMPLOYEE"];
-const expectedEdit = (role) => role === "ADMIN";
+const expectedEdit = () => true;
 
 const opportunity = {
     id: 5,
@@ -86,7 +86,7 @@ describe.each(ROLES)("Opportunity edit access as %s", (role) => {
 
     beforeEach(() => localStorage.setItem("role", role));
 
-    it("list: the row Edit action is offered to ADMIN only, and the list itself still shows", async () => {
+    it("list: the row Edit action is offered to every role, and the list itself still shows", async () => {
         render(<MemoryRouter initialEntries={["/opportunities"]}>
             <Routes><Route path="*" element={<Opportunities />} /></Routes>
         </MemoryRouter>);
@@ -96,7 +96,7 @@ describe.each(ROLES)("Opportunity edit access as %s", (role) => {
         expect(screen.queryAllByRole("button", { name: "More actions" }).length > 0).toBe(expectedEdit(role));
     });
 
-    it("details: Edit buttons are shown to ADMIN only, and the record itself still shows", async () => {
+    it("details: Edit buttons are shown to every role, and the record itself still shows", async () => {
         render(<MemoryRouter initialEntries={["/opportunities/5"]}>
             <Routes><Route path="/opportunities/:id" element={<OpportunityDetails />} /></Routes>
         </MemoryRouter>);
@@ -109,7 +109,7 @@ describe.each(ROLES)("Opportunity edit access as %s", (role) => {
         expect(screen.queryAllByRole("button", { name: "Schedule follow-up" }).length).toBeGreaterThan(0);
     });
 
-    it("direct URL to the edit page: ADMIN gets the page, others go to the dashboard", async () => {
+    it("direct URL to the edit page: every role gets the page", async () => {
         // A live (unexpired) token, so ProtectedRoute lets the session through.
         const b64 = (o) => btoa(JSON.stringify(o)).replace(/=+$/, "");
         localStorage.setItem("token", `${b64({ alg: "none" })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.x`);

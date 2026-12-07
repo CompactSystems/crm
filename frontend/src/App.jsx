@@ -162,7 +162,7 @@ function App() {
 
                     <Route
                         path="/opportunities/edit/:id"
-                        element={<AdminRoute><EditOpportunity /></AdminRoute>}
+                        element={<EditOpportunity />}
                     />
 
                     <Route

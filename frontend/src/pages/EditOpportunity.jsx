@@ -158,7 +158,8 @@ export default function EditOpportunity() {
                 // The Opportunity's own details. Sent only once loaded, so a
                 // failed load can never blank them (null = keep as is).
                 ...(originalDetails ? {
-                    companyName: form.companyName,
+                    // Only ADMIN may change the organisation name; others omit it (kept as is).
+                    ...(localStorage.getItem("role") === "ADMIN" ? { companyName: form.companyName } : {}),
                     contactPerson: form.contactPerson,
                     contactPhone: form.contactPhone,
                     contactEmail: form.contactEmail,

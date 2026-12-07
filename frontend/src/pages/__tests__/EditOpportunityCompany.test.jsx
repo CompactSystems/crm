@@ -59,7 +59,7 @@ function renderPage() {
 
 beforeEach(() => {
     vi.clearAllMocks();
-    localStorage.setItem("role", "EMPLOYEE");
+    localStorage.setItem("role", "ADMIN");
     svc.getOpportunityById.mockResolvedValue(opportunity);
     svc.updateOpportunity.mockResolvedValue({ ...opportunity, salesStage: opportunity.salesStage });
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -124,6 +124,24 @@ describe("editing an Opportunity's company name and contact details", () => {
 
         expect(await screen.findByText("Company Name is required.")).toBeTruthy();
         expect(svc.updateOpportunity).not.toHaveBeenCalled();
+    });
+});
+
+describe("non-admin editing", () => {
+
+    it.each(["EMPLOYEE", "MANAGER"])("%s sees the company name read-only and never sends it", async (role) => {
+        localStorage.setItem("role", role);
+        renderPage();
+        const input = await companyInput();
+        expect(input.readOnly).toBe(true);
+
+        fireEvent.change(screen.getByDisplayValue("Old Person"), { target: { name: "contactPerson", value: "Other" } });
+        fireEvent.click(screen.getByRole("button", { name: "Update Opportunity" }));
+
+        await waitFor(() => expect(svc.updateOpportunity).toHaveBeenCalledTimes(1));
+        const payload = svc.updateOpportunity.mock.calls[0][1];
+        expect(payload).not.toHaveProperty("companyName");
+        expect(payload.contactPerson).toBe("Other");
     });
 });
 

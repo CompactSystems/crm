@@ -230,6 +230,8 @@ export default function OpportunityForm({
                                     name="companyName"
                                     value={form.companyName || ""}
                                     onChange={handleChange}
+                                    readOnly={role !== "ADMIN"}
+                                    title={role !== "ADMIN" ? "Only an Admin can change the Customer Organisation Name." : undefined}
                                 />
                                 {detailErrors.companyName && (
                                     <div className="invalid-feedback" role="alert">{detailErrors.companyName}</div>
