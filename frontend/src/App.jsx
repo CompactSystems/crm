@@ -29,6 +29,8 @@ import ProtectedRoute from "./routes/ProtectedRoute";
 import AdminRoute from "./routes/AdminRoute";
 import ProspectsRoute from "./routes/ProspectsRoute";
 import ManagerOrAdminRoute from "./routes/ManagerOrAdminRoute";
+import ManagerRoute from "./routes/ManagerRoute";
+import MyTeam from "./pages/MyTeam";
 import ConvertCustomer from "./pages/ConvertCustomer";
 
 import Employees from "./pages/Employees";
@@ -206,6 +208,11 @@ function App() {
                     <Route
                     path="/employees/edit/:id"
                     element={<AdminRoute><EditEmployee /></AdminRoute>}
+                    />
+                    {/* Read-only team roster for Managers (the backend scopes it to their team). */}
+                    <Route
+                    path="/my-team"
+                    element={<ManagerRoute><MyTeam /></ManagerRoute>}
                     />
                     <Route
                         path="/import-leads"

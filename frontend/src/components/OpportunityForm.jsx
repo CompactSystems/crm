@@ -58,10 +58,11 @@ export default function OpportunityForm({
 
     const role = localStorage.getItem("role");
 
-    // ADMIN only, on the edit page (the form carries assignedEmployeeId there):
-    // reassigns this Opportunity without touching its Lead. The backend
-    // enforces it too.
-    const showAssignedEmployee = role === "ADMIN" && !isConversion && form.assignedEmployeeId !== undefined;
+    // ADMIN or MANAGER, on the edit page (the form carries assignedEmployeeId
+    // there): reassigns this Opportunity without touching its Lead. The roster
+    // is scoped by the backend (Admin: everyone, Manager: their own team) and
+    // the backend enforces the same rule on save.
+    const showAssignedEmployee = (role === "ADMIN" || role === "MANAGER") && !isConversion && form.assignedEmployeeId !== undefined;
     const [employees, setEmployees] = useState([]);
 
     useEffect(() => {

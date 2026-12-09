@@ -95,7 +95,7 @@ export default function EditOpportunity() {
             setForm({
                 ...details,
                 leadId: data.lead?.id || "",
-                // The Opportunity's own assignee (ADMIN edits it; others never send it).
+                // The Opportunity's own assignee (ADMIN and MANAGER edit it; others never send it).
                 assignedEmployeeId: data.assignedEmployee?.id ?? "",
                 title: data.title || "",
                 // ?? keeps a stored 0; a missing value stays blank (required).
@@ -168,7 +168,7 @@ export default function EditOpportunity() {
                     products: toRequestItems(form.products, "productId"),
                     batteries: toRequestItems(form.batteries, "batteryId"),
                 } : {}),
-                ...(localStorage.getItem("role") === "ADMIN" && form.assignedEmployeeId
+                ...(["ADMIN", "MANAGER"].includes(localStorage.getItem("role")) && form.assignedEmployeeId
                     ? { assignedEmployeeId: Number(form.assignedEmployeeId) } : {}),
                 leadId: Number(form.leadId),
                 title: form.title,

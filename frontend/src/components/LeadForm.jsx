@@ -524,7 +524,13 @@ export default function LeadForm({
                 Select Employee
             </option>
 
-            {employees.map(emp => (
+            {/* The roster is already scoped by the backend (Admin: everyone,
+                Manager: their own team). Deactivated employees are not offered
+                as a new owner - except the one who already owns this lead. */}
+            {employees
+                .filter(emp => emp.isActive !== false
+                    || String(emp.id) === String(form.assignedEmployeeId))
+                .map(emp => (
 
                 <option
                     key={emp.id}

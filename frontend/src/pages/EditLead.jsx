@@ -50,7 +50,7 @@ export default function EditLead() {
         amcFromDate: "",
         amcToDate: "",
 
-        assignedEmployeeId: 2
+        assignedEmployeeId: ""
     });
 
     useEffect(() => {
@@ -116,7 +116,7 @@ export default function EditLead() {
                 assignedEmployeeId:
                     data.assignedEmployee?.id ||
                     data.assignedEmployeeId ||
-                    2
+                    ""
 
             });
 

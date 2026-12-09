@@ -179,7 +179,43 @@ describe("Opportunity assignment on the edit form", () => {
         expect(svc.updateOpportunity.mock.calls[0][1].assignedEmployeeId).toBe(1);
     });
 
-    it.each(["EMPLOYEE", "MANAGER"])("%s gets no assignee control and never sends one", async (role) => {
+    it("MANAGER sees the roster the backend scopes to their team, keeps the company name read-only, and saves a new assignee", async () => {
+        localStorage.setItem("role", "MANAGER");
+        renderPage();
+
+        const select = await screen.findByLabelText("Assigned Employee");
+        await waitFor(() => expect([...select.options].map((o) => o.text)).toEqual(["Alice", "Bob"]));
+        expect(select.value).toBe("1");
+        expect((await companyInput()).readOnly).toBe(true);
+
+        fireEvent.change(select, { target: { name: "assignedEmployeeId", value: "2" } });
+        fireEvent.click(screen.getByRole("button", { name: "Update Opportunity" }));
+
+        await waitFor(() => expect(svc.updateOpportunity).toHaveBeenCalledTimes(1));
+        const payload = svc.updateOpportunity.mock.calls[0][1];
+        expect(payload.assignedEmployeeId).toBe(2);
+        expect(payload).not.toHaveProperty("companyName");
+    });
+
+    it("MANAGER sees the server's message when an assignment is refused", async () => {
+        localStorage.setItem("role", "MANAGER");
+        svc.updateOpportunity.mockRejectedValue({
+            response: { data: { message: "You can only assign Opportunities to yourself or employees in your own team." } },
+        });
+        const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        renderPage();
+
+        const select = await screen.findByLabelText("Assigned Employee");
+        fireEvent.change(select, { target: { name: "assignedEmployeeId", value: "2" } });
+        fireEvent.click(screen.getByRole("button", { name: "Update Opportunity" }));
+
+        await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(
+            "You can only assign Opportunities to yourself or employees in your own team."));
+    });
+
+    it("EMPLOYEE gets no assignee control and never sends one", async () => {
+        const role = "EMPLOYEE";
         localStorage.setItem("role", role);
         renderPage();
         await companyInput();

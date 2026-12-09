@@ -104,6 +104,15 @@ export default function Sidebar() {
         });
     }
 
+    // A Manager's read-only roster of the employees they can assign Leads to.
+    if (role === "MANAGER") {
+        menuItems.push({
+            name: "My Team",
+            path: "/my-team",
+            icon: "bi-people-fill",
+        });
+    }
+
     if (role === "ADMIN") {
 
         menuItems.push({
