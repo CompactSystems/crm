@@ -44,7 +44,7 @@ async function upload(content = CSV, name = "complaints.csv") {
 
 async function confirmColumns() {
     fireEvent.click(screen.getByRole("button", { name: "Confirm columns and prepare messages" }));
-    await waitFor(() => expect(screen.queryByText("Checking WhatsApp consent...")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Checking for opt-outs...")).toBeNull());
 }
 
 async function prepare() {
@@ -108,6 +108,67 @@ describe("WhatsApp Messages page", () => {
 
         fireEvent.click(openButton(4));
         expect(new URL(open.mock.calls[1][0]).searchParams.get("text")).toContain("Dear Meena");
+    });
+
+    it("gives each row its own recipient and text, and an edit changes only that row", async () => {
+        await upload([
+            "Contact Person,Mobile",
+            "Asha & Co,9800000001",
+            "Ravi #2 100%,9800000002",
+            "Meena ?x=1+2,9800000003",
+        ].join("\n"));
+        fireEvent.change(screen.getByLabelText("Message type"), { target: { value: "custom" } });
+        fireEvent.change(screen.getByLabelText("Template"), { target: { value: "Hello {{name}},\nthank you 🙏" } });
+        await confirmColumns();
+        // preparing the messages opens nothing by itself
+        expect(open).not.toHaveBeenCalled();
+
+        const chats = () => open.mock.calls.map(([link]) => {
+            const url = new URL(link);
+            expect([...url.searchParams.keys()]).toEqual(["text"]);
+            return [url.pathname.slice(1), url.searchParams.get("text")];
+        });
+
+        for (const row of [2, 3, 4]) fireEvent.click(openButton(row));
+        expect(chats()).toEqual([
+            ["919800000001", "Hello Asha & Co,\nthank you 🙏"],
+            ["919800000002", "Hello Ravi #2 100%,\nthank you 🙏"],
+            ["919800000003", "Hello Meena ?x=1+2,\nthank you 🙏"],
+        ]);
+        expect(count("Opened in WhatsApp")).toBe("3");
+
+        fireEvent.click(screen.getByRole("button", { name: "View or edit message for row 3" }));
+        fireEvent.change(screen.getByLabelText("Message for this row"), { target: { value: "Only for Ravi" } });
+        fireEvent.click(screen.getByRole("button", { name: "Save message" }));
+        // the edited row no longer counts as opened; the others still do
+        expect(count("Opened in WhatsApp")).toBe("2");
+
+        open.mockClear();
+        for (const row of [2, 3, 4]) fireEvent.click(openButton(row));
+        expect(chats()).toEqual([
+            ["919800000001", "Hello Asha & Co,\nthank you 🙏"],
+            ["919800000002", "Only for Ravi"],
+            ["919800000003", "Hello Meena ?x=1+2,\nthank you 🙏"],
+        ]);
+    });
+
+    it("changing the template updates other rows and leaves an edited row alone", async () => {
+        await prepare();
+        fireEvent.click(screen.getByRole("button", { name: "View or edit message for row 2" }));
+        expect(screen.getByRole("dialog").textContent).toContain("finished message for this customer");
+        fireEvent.change(screen.getByLabelText("Message for this row"), { target: { value: "Just for Asha" } });
+        fireEvent.click(screen.getByRole("button", { name: "Save message" }));
+
+        fireEvent.change(screen.getByLabelText("Template"), { target: { value: "New wording for {{name}}" } });
+        fireEvent.click(openButton(2));
+        fireEvent.click(openButton(4));
+        expect(open.mock.calls.map(([url]) => new URL(url).searchParams.get("text")))
+            .toEqual(["Just for Asha", "New wording for Meena"]);
+
+        fireEvent.click(screen.getByRole("button", { name: "View or edit message for row 2" }));
+        fireEvent.click(screen.getByRole("button", { name: "Revert to template" }));
+        fireEvent.click(openButton(2));
+        expect(new URL(open.mock.calls[2][0]).searchParams.get("text")).toBe("New wording for Asha");
     });
 
     it("switching message type keeps opened status and edits with their own type", async () => {
@@ -180,6 +241,56 @@ describe("WhatsApp Messages page", () => {
         fireEvent.change(input, { target: { files: [new File([CSV], "ok.csv")] } });
         await screen.findByText("ok.csv");
         expect(screen.queryByRole("alert")?.textContent ?? "").not.toContain("not a real");
+    });
+});
+
+describe("Excel/CSV format guide", () => {
+
+    const guide = () => screen.getByRole("table", { name: "Format guide", hidden: true });
+
+    it("is there before any file is chosen, with all five message types", () => {
+        render(<MemoryRouter><WhatsAppMessages /></MemoryRouter>);
+        expect(screen.getByText(/Excel\/CSV Format Guide/)).toBeTruthy();
+        for (const type of ["Complaint Registered", "Complaint Closed", "AMC Reminder",
+            "Customer Feedback Survey", "Custom Message"]) {
+            expect(within(guide()).getByText(type)).toBeTruthy();
+        }
+    });
+
+    it("says who the page may be used for", () => {
+        render(<MemoryRouter><WhatsAppMessages /></MemoryRouter>);
+        expect(screen.getByText(/only for existing service customers/)).toBeTruthy();
+    });
+
+    it("lists each message's columns", () => {
+        render(<MemoryRouter><WhatsAppMessages /></MemoryRouter>);
+        const headers = (type) => screen.getByTestId(`example-${type}`).textContent;
+        expect(headers("registered")).toBe("Mobile,Contact Person,Complaint No,Complaint Date,Complaint Time");
+        expect(headers("closed")).toBe("Mobile,Contact Person,Complaint No,Closed Date,Closed Time");
+        expect(headers("amc")).toBe("Mobile,Contact Person,AMC Expiry");
+        expect(headers("survey")).toBe("Mobile,Contact Person,Survey URL");
+        expect(headers("custom")).toBe("Mobile,Contact Person");
+    });
+
+    // The guide's promise: a file with exactly these headers works as it is.
+    it.each([
+        ["registered", ["9800000001", "Asha", "C-1", "04/05/2026", "14:30"]],
+        ["closed", ["9800000001", "Asha", "C-1", "06/05/2026", "10:00"]],
+        ["amc", ["9800000001", "Asha", "31/12/2026"]],
+        ["survey", ["9800000001", "Asha", "https://example.com/s"]],
+        ["custom", ["9800000001", "Asha"]],
+    ])("its example headers for %s are mapped automatically and give a valid row", async (type, values) => {
+        render(<MemoryRouter><WhatsAppMessages /></MemoryRouter>);
+        const header = screen.getByTestId(`example-${type}`).textContent;
+        fireEvent.change(screen.getByLabelText("Spreadsheet file"),
+            { target: { files: [new File([`${header}\n${values.join(",")}`], "x.csv")] } });
+        await screen.findByText("x.csv");
+        fireEvent.change(screen.getByLabelText("Message type"), { target: { value: type } });
+        await confirmColumns();
+
+        expect(count("Valid rows")).toBe("1");
+        fireEvent.click(openButton(2));
+        expect(new URL(open.mock.calls[0][0]).searchParams.get("text")).not.toContain("{{");
     });
 });
 

@@ -69,7 +69,7 @@ export default function MessageTable({ rows, typeLabel, onOpen, onView, onSkip }
                             <th>Message type</th>
                             <th style={{ minWidth: "220px" }}>Message preview</th>
                             <th style={{ minWidth: "160px" }}>Spreadsheet check</th>
-                            <th style={{ minWidth: "130px" }}>Consent</th>
+                            <th style={{ minWidth: "130px" }}>Opt-out status</th>
                             <th>Action</th>
                         </tr>
                     </thead>
@@ -112,6 +112,9 @@ export default function MessageTable({ rows, typeLabel, onOpen, onView, onSkip }
                                                 </span>
                                             )
                                             : <span className="small text-muted">No usable number</span>}
+                                        {CONSENT[row.consent]?.note && (
+                                            <div className="small text-muted">{CONSENT[row.consent].note}</div>
+                                        )}
                                     </td>
                                     <td className="text-nowrap">
                                         <button

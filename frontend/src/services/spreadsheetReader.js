@@ -8,9 +8,7 @@ export const MAX_COLUMNS = 200;
 // Parsing stops here, so an oversized sheet costs little. Higher than MAX_ROWS
 // because blank rows don't count towards that limit.
 export const MAX_SCANNED_ROWS = 50000;
-// An .xlsx is a zip: a small file can expand to something that freezes the tab.
-// Checked against the size the zip declares, so it stops oversized workbooks but
-// not a file deliberately built to understate it.
+// An .xlsx is a zip: a small file can expand to something that crashes the tab.
 export const MAX_UNZIPPED_BYTES = 60 * 1024 * 1024;
 
 export class SpreadsheetError extends Error {}
@@ -64,39 +62,133 @@ function checkSignature(bytes, extension) {
     }
 }
 
-// The expanded size the zip's own directory declares, read without unzipping.
-// null if there is no readable directory.
-function unzippedSize(bytes) {
+// The zip's entries, found the same way SheetJS finds them: end record, then
+// directory, then each entry's own header. null if it can't be followed.
+function zipEntries(bytes) {
 
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    let end = bytes.length - 22;
+    const u16 = (at) => view.getUint16(at, true);
+    const u32 = (at) => view.getUint32(at, true);
+    let end = bytes.length - 4;
 
     // the directory's end record is last, followed only by an optional comment
-    while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
-    if (end < 0) return null;
+    while (end >= 0 && u32(end) !== 0x06054b50) end--;
+    if (end < 0 || end + 20 > bytes.length) return null;
 
-    const entries = view.getUint16(end + 10, true);
-    let at = view.getUint32(end + 16, true);
-    let total = 0;
+    // [size, compressed size] from a ZIP64 extra field, if there is one. Some
+    // tools put these there and write 0xffffffff in the usual places.
+    const zip64 = (from, length) => {
+        const stop = Math.min(from + length, bytes.length);
+        for (let p = from; p + 4 <= stop; p += 4 + u16(p + 2)) {
+            if (u16(p) !== 1) continue;
+            const sizes = [];
+            for (let q = p + 4; q + 8 <= Math.min(p + 4 + u16(p + 2), stop); q += 8) {
+                sizes.push(Number(view.getBigUint64(q, true)));
+            }
+            return sizes;
+        }
+        return [];
+    };
 
-    for (let i = 0; i < entries; i++) {
-        if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) return null;
-        total += view.getUint32(at + 24, true);
-        at += 46 + view.getUint16(at + 28, true) + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    const entries = [];
+    let at = u32(end + 16);
+
+    for (let i = u16(end + 8); i > 0; i--) {
+
+        if (at + 46 > bytes.length || u32(at) !== 0x02014b50) return null;
+
+        const header = u32(at + 42);
+        if (header + 30 > bytes.length) return null;
+
+        const wide = zip64(at + 46 + u16(at + 28), u16(at + 30));
+        const full = (value) => (value === 0xffffffff ? wide.shift() ?? value : value);
+        const size = full(u32(at + 24)); // read in this order: size, then compressed
+        const compressed = full(u32(at + 20));
+
+        // in the entry's own header, SheetJS prefers the ZIP64 sizes when present
+        const local = zip64(header + 30 + u16(header + 26), u16(header + 28));
+        const localSize = local[0] ?? u32(header + 22);
+        const localCompressed = local[1] ?? u32(header + 18);
+
+        const method = u16(header + 8);
+        const declared = Math.max(size, localSize);
+
+        if (method === 8) {
+            const start = header + 30 + u16(header + 26) + u16(header + 28);
+            entries.push({ declared, deflated: bytes.subarray(start, start + compressed) });
+        } else if (method === 0) {
+            // stored as is: SheetJS copies the "compressed" length
+            entries.push({ declared: Math.max(declared, compressed, localCompressed), deflated: null });
+        } else {
+            return null;
+        }
+
+        at += 46 + u16(at + 28) + u16(at + 30) + u16(at + 32);
     }
 
-    return total;
+    return entries;
 }
 
-function checkUnzippedSize(bytes) {
+// How big a compressed entry really is, giving up once it passes the limit.
+async function inflatedSize(data, limit) {
 
-    const size = unzippedSize(bytes);
+    const stream = new DecompressionStream("deflate-raw");
+    const writer = stream.writable.getWriter();
 
-    if (size === null) throw new SpreadsheetError(UNREADABLE);
+    // fed in small pieces so that output is counted as it appears
+    (async () => {
+        for (let i = 0; i < data.length; i += 4096) await writer.write(data.subarray(i, i + 4096));
+        await writer.close();
+    })().catch(() => { /* the reader below reports it */ });
 
-    if (size > MAX_UNZIPPED_BYTES) {
-        throw new SpreadsheetError(
-            "The file is too large once unpacked. Copy just the rows you need into a new workbook, or save it as CSV.");
+    const reader = stream.readable.getReader();
+    let size = 0;
+
+    try {
+        while (size <= limit) {
+            const { done, value } = await reader.read();
+            if (done) return size;
+            size += value.length;
+        }
+    } catch {
+        throw new SpreadsheetError(UNREADABLE);
+    }
+
+    reader.cancel().catch(() => {});
+    return size;
+}
+
+function canInflate() {
+    try {
+        return Boolean(new DecompressionStream("deflate-raw"));
+    } catch {
+        return false; // an older browser
+    }
+}
+
+// SheetJS unpacks whatever is really there, whatever size the zip claims, so
+// measure it first. Older browsers can only check the claimed size.
+async function checkUnzippedSize(bytes) {
+
+    const entries = zipEntries(bytes);
+
+    if (!entries) throw new SpreadsheetError(UNREADABLE);
+
+    const tooLarge = new SpreadsheetError(
+        "The file is too large once unpacked. Copy just the rows you need into a new workbook, or save it as CSV.");
+
+    // SheetJS reserves memory for the claimed size, so that matters as well
+    if (entries.reduce((sum, e) => sum + e.declared, 0) > MAX_UNZIPPED_BYTES) throw tooLarge;
+
+    if (!canInflate()) return;
+
+    let total = 0;
+
+    for (const entry of entries) {
+        total += entry.deflated
+            ? await inflatedSize(entry.deflated, MAX_UNZIPPED_BYTES - total)
+            : entry.declared;
+        if (total > MAX_UNZIPPED_BYTES) throw tooLarge;
     }
 }
 
@@ -203,7 +295,7 @@ export async function readSpreadsheet(file) {
     const isCsv = extension === "csv";
 
     if (!isCsv) checkSignature(bytes, extension);
-    if (extension === "xlsx") checkUnzippedSize(bytes);
+    if (extension === "xlsx") await checkUnzippedSize(bytes);
 
     const XLSX = await import("xlsx");
     let workbook;

@@ -5,6 +5,7 @@ import SectionCard from "../components/ui/SectionCard";
 import SummaryCard from "../components/ui/SummaryCard";
 import EmptyState from "../components/ui/EmptyState";
 import ColumnMapping from "../components/whatsappMessages/ColumnMapping";
+import FormatGuide from "../components/whatsappMessages/FormatGuide";
 import MessageTable from "../components/whatsappMessages/MessageTable";
 import MessageModal from "../components/whatsappMessages/MessageModal";
 import useWhatsAppConsent from "../hooks/useWhatsAppConsent";
@@ -225,7 +226,7 @@ function Session({ onReset }) {
                 />
                 <div className="form-text">
                     .xlsx, .xls or .csv, up to 5 MB and 5,000 rows. The file is read in your browser. Only the mobile
-                    numbers are sent to the CRM server, to check WhatsApp consent.
+                    numbers are sent to the CRM server, to check for opt-outs.
                 </div>
                 {loading && <div className="alert alert-info mt-3 mb-0" role="status">Reading the file...</div>}
 
@@ -266,6 +267,8 @@ function Session({ onReset }) {
                     </div>
                 )}
             </SectionCard>
+
+            <FormatGuide />
 
             {!file && !loading && (
                 <EmptyState
@@ -319,6 +322,10 @@ function Session({ onReset }) {
                         id="wa-template" className="form-control" rows={4} value={template}
                         onChange={(e) => setTemplates((p) => ({ ...p, [type]: e.target.value }))}
                     />
+                    <div className="form-text">
+                        Used for every row you haven&apos;t edited individually. To change one customer&apos;s message,
+                        click it in the table. Template changes last until you reset or leave this page.
+                    </div>
                     <div className="d-flex justify-content-between flex-wrap gap-2 mt-1">
                         <div className="form-text">
                             Placeholders: {[
@@ -409,21 +416,22 @@ function Session({ onReset }) {
 
                         <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                             <div className="small" data-testid="consent-summary">
-                                <strong>WhatsApp consent:</strong> {consentCounts.join(", ") || "no numbers to check"}.
-                                Only numbers with a recorded opt-in can be opened.
+                                <strong>Opt-out check:</strong> {consentCounts.join(", ") || "no numbers to check"}.
+                                Opted-out numbers are blocked. Numbers with no consent on record are allowed for
+                                existing service customers only.
                             </div>
                             <button
                                 type="button" className="btn btn-outline-secondary btn-sm"
                                 disabled={consent.checking || phones.length === 0}
                                 onClick={() => { setRecheckNotice(false); consent.recheck(); }}
                             >
-                                Re-check consent
+                                Re-check opt-outs
                             </button>
                         </div>
 
                         {consent.checking && (
                             <div className="alert alert-light border py-2" role="status">
-                                Checking WhatsApp consent...
+                                Checking for opt-outs...
                             </div>
                         )}
 
@@ -433,7 +441,7 @@ function Session({ onReset }) {
 
                         {recheckNotice && (
                             <div className="alert alert-warning py-2" role="alert">
-                                Consent was last checked more than 5 minutes ago, so it is being checked again. Nothing
+                                Opt-outs were last checked more than 5 minutes ago, so they are being checked again. Nothing
                                 was opened - click again when the check finishes.
                             </div>
                         )}
@@ -455,6 +463,7 @@ function Session({ onReset }) {
                                 <div className="fw-semibold">
                                     Next: row {next.rowNumber} · {next.name || "No name"} · +{next.phone}
                                 </div>
+                                <div className="small text-muted">{CONSENT[next.consent].label}</div>
                                 {next.duplicateOf && (
                                     <div className="small text-warning-emphasis">
                                         Same message to the same number as row {next.duplicateOf}.
@@ -480,9 +489,9 @@ function Session({ onReset }) {
                         ) : (
                             <div className="alert alert-light border">
                                 {valid === 0 && "No row is ready to open. See the reasons in the table."}
-                                {valid > 0 && consent.checking && "Rows can be opened once consent has been checked."}
+                                {valid > 0 && consent.checking && "Rows can be opened once the opt-out check has finished."}
                                 {valid > 0 && !consent.checking && openable.length === 0
-                                    && "No row can be opened: none of the complete rows has a recorded WhatsApp opt-in."}
+                                    && "No row can be opened: the complete rows are opted out, unsupported or could not be checked."}
                                 {openable.length > 0 && "Every row that can be opened has been opened or skipped."}
                             </div>
                         )}

@@ -7,12 +7,17 @@ const optedIn = (batch) => Promise.resolve({ results: batch.map((phone) => ({ ph
 
 describe("consent rules", () => {
 
-    it("opens only a complete row with a recorded opt-in", () => {
-        expect(mayOpen({ errors: [], consent: "OPTED_IN" })).toBe(true);
-        for (const consent of ["OPTED_OUT", "UNKNOWN", "UNSUPPORTED", "CHECK_FAILED", "CHECKING", null, undefined]) {
+    it("opens a complete row that is opted in, or has no consent record", () => {
+        for (const consent of ["OPTED_IN", "UNKNOWN"]) {
+            expect(mayOpen({ errors: [], consent })).toBe(true);
+            expect(mayOpen({ errors: ["missing"], consent })).toBe(false);
+        }
+    });
+
+    it("blocks an opt-out and everything that was not successfully checked", () => {
+        for (const consent of ["OPTED_OUT", "UNSUPPORTED", "CHECK_FAILED", "CHECKING", "ALLOWED", null, undefined]) {
             expect(mayOpen({ errors: [], consent })).toBe(false);
         }
-        expect(mayOpen({ errors: ["missing"], consent: "OPTED_IN" })).toBe(false);
     });
 
     it("accepts only an answer covering exactly the numbers asked about", () => {
@@ -57,7 +62,7 @@ describe("consent rules", () => {
     it("says how long to wait when rate limited", async () => {
         const refused = () => Promise.reject({ response: { status: 429, headers: { "retry-after": "420" } } });
         const { problem } = await checkConsent(numbers(1), refused);
-        expect(problem).toBe("Too many consent checks. Wait about 7 minute(s), then retry.");
+        expect(problem).toBe("Too many opt-out checks. Wait about 7 minute(s), then retry.");
     });
 
     it("sends no further batches once the answer is no longer wanted", async () => {

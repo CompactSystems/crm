@@ -60,7 +60,7 @@ async function upload(csv = CSV, name = "list.csv") {
 
 const confirm = () => fireEvent.click(screen.getByRole("button", { name: "Confirm columns and prepare messages" }));
 
-const checked = () => waitFor(() => expect(screen.queryByText("Checking WhatsApp consent...")).toBeNull());
+const checked = () => waitFor(() => expect(screen.queryByText("Checking for opt-outs...")).toBeNull());
 
 async function prepare(csv) {
     render(<MemoryRouter><WhatsAppMessages /></MemoryRouter>);
@@ -94,15 +94,15 @@ describe("consent lookup", () => {
         expect(JSON.stringify(body)).not.toMatch(/Ina|Omar|list\.csv/);
     });
 
-    it("shows each row's own status and enables only opted-in rows", async () => {
+    it("shows each row's own status and enables opted-in and no-record rows", async () => {
         await prepare();
-        expect(within(tableRow(2)).getByText("Opted in - consent verified")).toBeTruthy();
+        expect(within(tableRow(2)).getByText("Opted in")).toBeTruthy();
         expect(within(tableRow(3)).getByText("Opted out - blocked")).toBeTruthy();
         expect(within(tableRow(4)).getByText("No consent on record")).toBeTruthy();
         expect(within(tableRow(5)).getByText("Unsupported number - cannot be checked")).toBeTruthy();
         expect(within(tableRow(6)).getByText("No consent on record")).toBeTruthy();
-        expect(within(tableRow(7)).getByText("Opted in - consent verified")).toBeTruthy();
-        expect(enabledRows()).toEqual([2, 7]);
+        expect(within(tableRow(7)).getByText("Opted in")).toBeTruthy();
+        expect(enabledRows()).toEqual([2, 4, 6, 7]);
         // "Valid" is about the spreadsheet only: blocked rows still say it
         expect(within(tableRow(3)).getByText("Valid")).toBeTruthy();
     });
@@ -111,14 +111,41 @@ describe("consent lookup", () => {
         await prepare();
         expect(open).not.toHaveBeenCalled();
 
-        fireEvent.click(screen.getByRole("button", { name: /Open next chat/ }));
-        expect(screen.getByTestId("next-row").textContent).toContain("row 7");
-        fireEvent.click(screen.getByRole("button", { name: /Open next chat/ }));
+        for (const row of [2, 4, 6, 7]) {
+            expect(screen.getByTestId("next-row").textContent).toContain(`row ${row} `);
+            fireEvent.click(screen.getByRole("button", { name: /Open next chat/ }));
+        }
         expect(screen.queryByTestId("next-row")).toBeNull();
 
-        expect(open).toHaveBeenCalledTimes(2);
-        expect(open.mock.calls.every(([url]) => url.startsWith("https://wa.me/919800000001?text="))).toBe(true);
+        expect(open.mock.calls.map(([url]) => new URL(url).pathname.slice(1)))
+            .toEqual(["919800000001", "919800000003", "919800000005", "919800000001"]);
         expect(document.body.textContent).not.toMatch(/\b(message sent|delivered)\b/i);
+    });
+
+    it("lets a number with no record be opened, without calling it opted in", async () => {
+        await prepare();
+        const row = tableRow(4);
+        expect(within(row).getByText("No consent on record")).toBeTruthy();
+        expect(within(row).getByText("Allowed under the existing-customer policy")).toBeTruthy();
+        expect(row.textContent).not.toMatch(/opted in/i);
+
+        fireEvent.click(openButton(4));
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open.mock.calls[0][0]).toMatch(/^https:\/\/wa\.me\/919800000003\?text=/);
+        // checking consent is the only request made: nothing is recorded
+        expect(api.post.mock.calls.map(([url]) => url)).toEqual(["/whatsapp-consent/lookup"]);
+    });
+
+    it("blocks a no-record number once it opts out", async () => {
+        await prepare();
+        fireEvent.click(openButton(4));
+        api.post.mockImplementation((url, { phones }) =>
+            Promise.resolve(reply(phones, { ...ANSWERS, "+919800000003": "OPTED_OUT" })));
+        fireEvent.click(screen.getByRole("button", { name: "Re-check opt-outs" }));
+        await checked();
+
+        expect(openButton(4).disabled).toBe(true);
+        expect(within(tableRow(4)).getByText("Opted out - blocked")).toBeTruthy();
     });
 
     it("keeps buttons disabled while the check is running", async () => {
@@ -128,13 +155,13 @@ describe("consent lookup", () => {
         await upload();
         confirm();
 
-        expect(screen.getByRole("status").textContent).toContain("Checking WhatsApp consent");
+        expect(screen.getByRole("status").textContent).toContain("Checking for opt-outs");
         expect(enabledRows()).toEqual([]);
         expect(screen.queryByTestId("next-row")).toBeNull();
 
         await waitFor(() => expect(finish).toBeTruthy());
         await act(async () => finish(reply(sent(0))));
-        expect(enabledRows()).toEqual([2, 7]);
+        expect(enabledRows()).toEqual([2, 4, 6, 7]);
     });
 
     it("blocks everything when the request fails, and recovers on retry", async () => {
@@ -145,11 +172,11 @@ describe("consent lookup", () => {
         expect(enabledRows()).toEqual([]);
         // a failed check is not reported as "no record"
         expect(screen.queryByText("No consent on record")).toBeNull();
-        expect(screen.getAllByText("Check failed - consent not verified")).toHaveLength(6);
+        expect(screen.getAllByText("Check failed - opt-out not ruled out")).toHaveLength(6);
 
-        fireEvent.click(screen.getByRole("button", { name: "Re-check consent" }));
+        fireEvent.click(screen.getByRole("button", { name: "Re-check opt-outs" }));
         await checked();
-        expect(enabledRows()).toEqual([2, 7]);
+        expect(enabledRows()).toEqual([2, 4, 6, 7]);
         expect(api.post).toHaveBeenCalledTimes(2);
     });
 
@@ -187,21 +214,21 @@ describe("consent lookup", () => {
             { data: { results: spoil(phones.map((phone) => ({ phone, status: "OPTED_IN" }))) } }));
         await prepare();
         expect(enabledRows()).toEqual([]);
-        expect(screen.queryByText("Opted in - consent verified")).toBeNull();
+        expect(screen.queryByText("Opted in")).toBeNull();
         expect(screen.getByRole("alert").textContent).toContain("incomplete answer");
     });
 
     it("drops an earlier approval when a re-check fails", async () => {
         await prepare();
-        expect(enabledRows()).toEqual([2, 7]);
+        expect(enabledRows()).toEqual([2, 4, 6, 7]);
 
         api.post.mockRejectedValue(new Error("Network Error"));
-        fireEvent.click(screen.getByRole("button", { name: "Re-check consent" }));
+        fireEvent.click(screen.getByRole("button", { name: "Re-check opt-outs" }));
         expect(enabledRows()).toEqual([]);
         await checked();
 
         expect(enabledRows()).toEqual([]);
-        expect(screen.queryByText("Opted in - consent verified")).toBeNull();
+        expect(screen.queryByText("Opted in")).toBeNull();
         expect(screen.queryByTestId("next-row")).toBeNull();
     });
 
@@ -212,7 +239,7 @@ describe("consent lookup", () => {
 
         api.post.mockImplementation((url, { phones }) =>
             Promise.resolve(reply(phones, { ...ANSWERS, "+919800000001": "OPTED_OUT" })));
-        fireEvent.click(screen.getByRole("button", { name: "Re-check consent" }));
+        fireEvent.click(screen.getByRole("button", { name: "Re-check opt-outs" }));
         await checked();
 
         expect(openButton(2).disabled).toBe(true);
@@ -249,7 +276,7 @@ describe("consent lookup", () => {
         messageType("amc");
         messageType("custom");
         fireEvent.change(screen.getByLabelText("Template"), { target: { value: "Hi {{name}}" } });
-        expect(enabledRows()).toEqual([2, 7]);
+        expect(enabledRows()).toEqual([2, 4, 6, 7]);
         await new Promise((r) => setTimeout(r, 450));
         expect(api.post).toHaveBeenCalledTimes(1);
     });

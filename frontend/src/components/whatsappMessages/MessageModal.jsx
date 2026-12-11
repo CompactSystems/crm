@@ -24,7 +24,10 @@ export default function MessageModal({ row, onSave, onRevert, onClose }) {
                     id="wa-message-text" className="form-control" rows={8}
                     value={text} onChange={(e) => setText(e.target.value)}
                 />
-                <div className="form-text">Changes apply to this row only, for the selected message type.</div>
+                <div className="form-text">
+                    This is the finished message for this customer, with their details already filled in. Changes apply
+                    to this row only, for the selected message type. To change every row, edit the Template instead.
+                </div>
             </Modal.Body>
             <Modal.Footer>
                 {row.edited && (
