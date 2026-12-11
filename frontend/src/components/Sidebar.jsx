@@ -84,6 +84,13 @@ export default function Sidebar() {
             icon: "bi-calendar-check",
         },
 
+        // Manual WhatsApp messages from an uploaded spreadsheet.
+        {
+            name: "WhatsApp Messages",
+            path: "/whatsapp-messages",
+            icon: "bi-chat-dots-fill",
+        },
+
         // Every user's own sending mailbox (Gmail / Microsoft 365).
         {
             name: "Email Account",

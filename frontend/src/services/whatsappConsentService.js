@@ -8,6 +8,11 @@ export const getLeadWhatsAppConsent = async (leadId) => (await api.get(`/leads/$
 export const recordLeadWhatsAppConsent = async (leadId, payload) =>
     (await api.post(`/leads/${leadId}/whatsapp-consent`, payload)).data;
 
+// Anyone who may send WhatsApp: the status of exactly these numbers
+// ("+<digits>", at most 500). -> { results: [{ phone, status }] }
+export const lookupWhatsAppConsent = async (phones) =>
+    (await api.post("/whatsapp-consent/lookup", { phones })).data;
+
 // ---- admin ----
 
 export const listWhatsAppConsent = async ({ query, page = 0, size = 25 } = {}) =>

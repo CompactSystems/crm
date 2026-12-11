@@ -47,6 +47,7 @@ import EmailSuppressions from "./pages/EmailSuppressions";
 import EmailAccount from "./pages/EmailAccount";
 import WhatsAppTemplates from "./pages/WhatsAppTemplates";
 import WhatsAppConsent from "./pages/WhatsAppConsent";
+import WhatsAppMessages from "./pages/WhatsAppMessages";
 import Documents from "./pages/Documents";
 
 import InProgress from "./pages/InProgress";
@@ -242,6 +243,13 @@ function App() {
                     <Route
                         path="/email-account"
                         element={<EmailAccount />}
+                    />
+                    {/* Every user: manual Click to Chat messages from an
+                        uploaded spreadsheet. The file stays in the browser; only
+                        mobile numbers go to the backend, to check consent. */}
+                    <Route
+                        path="/whatsapp-messages"
+                        element={<WhatsAppMessages />}
                     />
                     <Route
                         path="/email-templates"

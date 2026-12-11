@@ -1,0 +1,523 @@
+import { useMemo, useState } from "react";
+
+import PageHeader from "../components/PageHeader";
+import SectionCard from "../components/ui/SectionCard";
+import SummaryCard from "../components/ui/SummaryCard";
+import EmptyState from "../components/ui/EmptyState";
+import ColumnMapping from "../components/whatsappMessages/ColumnMapping";
+import MessageTable from "../components/whatsappMessages/MessageTable";
+import MessageModal from "../components/whatsappMessages/MessageModal";
+import useWhatsAppConsent from "../hooks/useWhatsAppConsent";
+import { SpreadsheetError, readSpreadsheet } from "../services/spreadsheetReader";
+import { CONSENT, mayOpen } from "../utils/clickToChat/consent";
+import { FIELDS, extraVariables, suggestMapping } from "../utils/clickToChat/fields";
+import { buildWhatsAppUrl, cleanCountryCode } from "../utils/clickToChat/phone";
+import { buildRows, templateNeeds, unavailablePlaceholders } from "../utils/clickToChat/rows";
+import { MESSAGE_TYPES, defaultTemplates } from "../utils/clickToChat/templates";
+
+const HEADER_CHOICES = 20;
+
+function headersOf(headerRow) {
+    return Array.from({ length: headerRow?.cells.length || 0 }, (_, i) => headerRow.cells[i]?.text || "");
+}
+
+// The columns may extend past the last header cell.
+function allHeaders(sheet, headerIndex) {
+    const headers = headersOf(sheet.rows[headerIndex]);
+    const width = sheet.rows.reduce((max, row) => Math.max(max, row.cells.length), headers.length);
+    return Array.from({ length: width }, (_, i) => headers[i] || "");
+}
+
+const chatKey = (row) => `${row.phone}\n${row.message}`;
+
+// Everything about one upload. All of it lives in this component's memory:
+// nothing is written to browser storage, and only the mobile numbers are sent
+// to the server (to check consent). Reset (or leaving the page) discards it.
+function Session({ onReset }) {
+
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
+    const [popupBlocked, setPopupBlocked] = useState(false);
+
+    const [file, setFile] = useState(null); // { name, sheets, isCsv }
+    const [sheetIndex, setSheetIndex] = useState(0);
+    const [headerIndex, setHeaderIndex] = useState(0);
+    const [mapping, setMapping] = useState({});
+    const [confirmed, setConfirmed] = useState(false);
+
+    const [type, setType] = useState("registered");
+    const [templates, setTemplates] = useState(defaultTemplates);
+    const [countryCode, setCountryCode] = useState("91");
+    const [surveyUrl, setSurveyUrl] = useState("");
+
+    const [edits, setEdits] = useState({}); // { type: { rowNumber: text } }
+    const [opened, setOpened] = useState({}); // { "type:rowNumber": what was opened }
+    const [skipped, setSkipped] = useState({}); // { rowNumber: true }
+    const [cursor, setCursor] = useState(0);
+    const [viewing, setViewing] = useState(null);
+    const [lastOpened, setLastOpened] = useState(null);
+    const [recheckNotice, setRecheckNotice] = useState(false);
+
+    const sheet = file?.sheets[sheetIndex];
+    const headers = useMemo(() => (sheet ? allHeaders(sheet, headerIndex) : []), [sheet, headerIndex]);
+    const dataRows = useMemo(() => (sheet ? sheet.rows.slice(headerIndex + 1) : []), [sheet, headerIndex]);
+    const suggested = useMemo(() => suggestMapping(headers), [headers]);
+    const extras = useMemo(() => extraVariables(headers), [headers]);
+
+    const template = templates[type];
+    const typeLabel = MESSAGE_TYPES.find((t) => t.key === type).label;
+    const needs = templateNeeds(template, type);
+    const needed = new Set(["phone", ...needs.map((n) => n.field)]);
+    const unavailable = unavailablePlaceholders({ template, type, mapping, extras, surveyUrl });
+    const usesSurvey = needs.some((n) => n.field === "survey_url");
+
+    const built = useMemo(
+        () => (confirmed
+            ? buildRows(dataRows, {
+                mapping, extras, type, template, countryCode, surveyUrl, edits: edits[type] || {},
+            })
+            : []),
+        [confirmed, dataRows, mapping, extras, type, template, countryCode, surveyUrl, edits]);
+
+    // Only the numbers - never names, messages or the file.
+    const phones = useMemo(
+        () => [...new Set(built.filter((r) => r.phone).map((r) => `+${r.phone}`))].sort(),
+        [built]);
+    const consent = useWhatsAppConsent(phones);
+
+    const rows = built.map((r) => ({
+        ...r,
+        consent: r.phone ? consent.statusOf(`+${r.phone}`) : null,
+        // only while the number and text are still the ones that were opened
+        opened: opened[`${type}:${r.rowNumber}`] === chatKey(r),
+        skipped: Boolean(skipped[r.rowNumber]),
+    }));
+
+    const valid = rows.filter((r) => r.errors.length === 0).length;
+    const openedCount = rows.filter((r) => r.opened).length;
+    const openable = rows.filter(mayOpen);
+    const pending = openable.filter((r) => !r.opened && !r.skipped);
+    const consentCounts = Object.keys(CONSENT)
+        .map((status) => [status, rows.filter((r) => r.consent === status).length])
+        .filter(([, count]) => count > 0)
+        .map(([status, count]) => `${count} ${CONSENT[status].short}`);
+    const next = pending.find((r) => r.rowNumber >= cursor) || pending[0];
+    const viewed = rows.find((r) => r.rowNumber === viewing);
+    const numericPhones = mapping.phone != null
+        && dataRows.some((r) => typeof r.cells[mapping.phone]?.number === "number");
+
+    // Anything keyed by row is meaningless once the rows are read differently.
+    function clearRowState() {
+        setConfirmed(false);
+        setEdits({});
+        setOpened({});
+        setSkipped({});
+        setCursor(0);
+        setViewing(null);
+        setLastOpened(null);
+        setPopupBlocked(false);
+        setRecheckNotice(false);
+    }
+
+    function selectColumns(sheets, nextSheet, nextHeader) {
+        clearRowState();
+        setSheetIndex(nextSheet);
+        setHeaderIndex(nextHeader);
+        setMapping(suggestMapping(allHeaders(sheets[nextSheet], nextHeader)));
+    }
+
+    async function chooseFile(picked) {
+
+        if (!picked) return;
+
+        setLoading(true);
+        setError("");
+        // The rows on screen, and their consent, stop counting at once. What
+        // has been opened or edited is kept in case the new file is refused;
+        // a file that loads clears it (selectColumns).
+        setConfirmed(false);
+        setViewing(null);
+        setPopupBlocked(false);
+        setRecheckNotice(false);
+
+        try {
+            const result = await readSpreadsheet(picked);
+            setFile({ name: picked.name, ...result });
+            selectColumns(result.sheets, 0, 0);
+        } catch (e) {
+            // No console logging: a parser error can quote the file's contents.
+            setError(e instanceof SpreadsheetError ? e.message : "The file could not be read. Check it and try again.");
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    function changeMapping(key, value) {
+        setMapping((previous) => {
+            const updated = { ...previous };
+            if (value === "") delete updated[key];
+            else updated[key] = Number(value);
+            return updated;
+        });
+    }
+
+    // Runs directly from a click, one chat at a time. The CRM cannot know
+    // whether the message is then sent, so "opened" is all that is recorded.
+    function openChat(row) {
+
+        // Checked here too, not only by disabling buttons.
+        if (!mayOpen(row) || row.skipped) return;
+
+        // Consent has to be known before window.open: waiting for the server
+        // after the click would get the window blocked as a pop-up.
+        if (consent.isExpired()) {
+            consent.recheck();
+            setRecheckNotice(true);
+            return;
+        }
+
+        setRecheckNotice(false);
+
+        // Not "noopener" in the features string: that makes window.open return
+        // null even on success, and a blocked popup could not be detected.
+        const chat = window.open(buildWhatsAppUrl(row.phone, row.message), "_blank");
+
+        if (!chat) {
+            setPopupBlocked(true);
+            return;
+        }
+
+        chat.opener = null;
+        setPopupBlocked(false);
+        setLastOpened(row.rowNumber);
+        setOpened((previous) => ({ ...previous, [`${type}:${row.rowNumber}`]: chatKey(row) }));
+        setCursor(row.rowNumber + 1);
+    }
+
+    function saveEdit(rowNumber, text) {
+        setEdits((previous) => {
+            const forType = { ...previous[type] };
+            if (text === undefined) delete forType[rowNumber];
+            else forType[rowNumber] = text;
+            return { ...previous, [type]: forType };
+        });
+        setViewing(null);
+    }
+
+    const toggleSkip = (rowNumber) => setSkipped((p) => ({ ...p, [rowNumber]: !p[rowNumber] }));
+
+    return (
+        <>
+            {error && <div className="alert alert-danger" role="alert">{error}</div>}
+
+            <SectionCard
+                title="1. Upload the Excel export"
+                actions={file && (
+                    <button type="button" className="btn btn-outline-danger btn-sm" onClick={onReset}>
+                        Clear / Reset
+                    </button>
+                )}
+            >
+                <input
+                    type="file" className="form-control" accept=".xlsx,.xls,.csv"
+                    aria-label="Spreadsheet file" disabled={loading}
+                    onChange={(e) => { chooseFile(e.target.files?.[0]); e.target.value = ""; }}
+                />
+                <div className="form-text">
+                    .xlsx, .xls or .csv, up to 5 MB and 5,000 rows. The file is read in your browser. Only the mobile
+                    numbers are sent to the CRM server, to check WhatsApp consent.
+                </div>
+                {loading && <div className="alert alert-info mt-3 mb-0" role="status">Reading the file...</div>}
+
+                {file && (
+                    <div className="row mt-3">
+                        <div className="col-12 mb-2 small">Loaded: <strong>{file.name}</strong></div>
+                        {file.skippedSheets.length > 0 && (
+                            <div className="col-12">
+                                <div className="alert alert-warning py-2">
+                                    Worksheets not loaded: {file.skippedSheets.join(" ")}
+                                </div>
+                            </div>
+                        )}
+                        {file.sheets.length > 1 && (
+                            <div className="col-md-4 mb-2">
+                                <label className="form-label" htmlFor="wa-sheet">Worksheet</label>
+                                <select
+                                    id="wa-sheet" className="form-select" value={sheetIndex}
+                                    onChange={(e) => selectColumns(file.sheets, Number(e.target.value), 0)}
+                                >
+                                    {file.sheets.map((s, i) => <option key={s.name} value={i}>{s.name}</option>)}
+                                </select>
+                            </div>
+                        )}
+                        <div className="col-md-8 mb-2">
+                            <label className="form-label" htmlFor="wa-header">Header row</label>
+                            <select
+                                id="wa-header" className="form-select" value={headerIndex}
+                                onChange={(e) => selectColumns(file.sheets, sheetIndex, Number(e.target.value))}
+                            >
+                                {sheet.rows.slice(0, HEADER_CHOICES).map((row, i) => (
+                                    <option key={row.rowNumber} value={i}>
+                                        Row {row.rowNumber}: {headersOf(row).filter(Boolean).join(", ").slice(0, 80)}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+                )}
+            </SectionCard>
+
+            {!file && !loading && (
+                <EmptyState
+                    icon="bi-file-earmark-spreadsheet"
+                    title="No file loaded"
+                    message="Choose a complaint, AMC or customer export to begin."
+                />
+            )}
+
+            {file && (
+                <SectionCard title="2. Message">
+                    <div className="row">
+                        <div className="col-md-5 mb-3">
+                            <label className="form-label" htmlFor="wa-type">Message type</label>
+                            <select
+                                id="wa-type" className="form-select" value={type}
+                                onChange={(e) => { setType(e.target.value); setCursor(0); setLastOpened(null); }}
+                            >
+                                {MESSAGE_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                            </select>
+                        </div>
+                        <div className="col-md-3 mb-3">
+                            <label className="form-label" htmlFor="wa-country">Default country code</label>
+                            <div className="input-group">
+                                <span className="input-group-text">+</span>
+                                <input
+                                    id="wa-country" className="form-control" inputMode="numeric" maxLength={4}
+                                    value={countryCode} onChange={(e) => setCountryCode(e.target.value)}
+                                />
+                            </div>
+                            <div className="form-text">
+                                {cleanCountryCode(countryCode)
+                                    ? "Added to local numbers only. 91 = India."
+                                    : "Not a valid code: only numbers written with + will work."}
+                            </div>
+                        </div>
+                        {usesSurvey && (
+                            <div className="col-md-4 mb-3">
+                                <label className="form-label" htmlFor="wa-survey">Survey URL</label>
+                                <input
+                                    id="wa-survey" type="url" className="form-control" placeholder="https://..."
+                                    value={surveyUrl} onChange={(e) => setSurveyUrl(e.target.value)}
+                                />
+                                <div className="form-text">Used where a row has no survey URL of its own.</div>
+                            </div>
+                        )}
+                    </div>
+
+                    <label className="form-label" htmlFor="wa-template">Template</label>
+                    <textarea
+                        id="wa-template" className="form-control" rows={4} value={template}
+                        onChange={(e) => setTemplates((p) => ({ ...p, [type]: e.target.value }))}
+                    />
+                    <div className="d-flex justify-content-between flex-wrap gap-2 mt-1">
+                        <div className="form-text">
+                            Placeholders: {[
+                                ...FIELDS.filter((f) => f.key !== "phone" && !(type === "closed" && f.key.startsWith("closed_")))
+                                    .map((f) => f.key),
+                                // other columns; mapped ones already have a name above
+                                ...extras.filter((e) => !Object.values(mapping).includes(e.index)).map((e) => e.key),
+                            ].map((key) => `{{${key}}}`).join(" ")}
+                        </div>
+                        <button
+                            type="button" className="btn btn-link btn-sm p-0"
+                            onClick={() => setTemplates((p) => ({ ...p, [type]: defaultTemplates()[type] }))}
+                        >
+                            Restore default wording
+                        </button>
+                    </div>
+                    {type === "closed" && (
+                        <div className="alert alert-info py-2 mt-2 mb-0">
+                            For this message, {"{{date}}"} and {"{{time}}"} come from the <strong>Closure date</strong> and{" "}
+                            <strong>Closure time</strong> columns, not the complaint registration date.
+                        </div>
+                    )}
+                    {unavailable.length > 0 && (
+                        <div className="alert alert-warning py-2 mt-2 mb-0" role="alert">
+                            No column is mapped for{" "}
+                            {unavailable.map(({ placeholder, field }) => {
+                                const label = FIELDS.find((f) => f.key === field)?.label;
+                                return label ? `{{${placeholder}}} (${label})` : `{{${placeholder}}}`;
+                            }).join(", ")}. Map the column below, or remove it from the template.
+                        </div>
+                    )}
+                </SectionCard>
+            )}
+
+            {file && (
+                <SectionCard
+                    title="3. Columns"
+                    actions={confirmed && (
+                        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={clearRowState}>
+                            Change columns
+                        </button>
+                    )}
+                >
+                    {dataRows.length === 0 ? (
+                        <div className="alert alert-warning mb-0">
+                            There are no data rows below this header row. Choose another header row or worksheet.
+                        </div>
+                    ) : confirmed ? (
+                        <div className="small">
+                            {FIELDS.filter((f) => mapping[f.key] != null)
+                                .map((f) => `${f.label}: ${headers[mapping[f.key]] || `Column ${mapping[f.key] + 1}`}`)
+                                .join(" · ")}
+                        </div>
+                    ) : (
+                        <ColumnMapping
+                            headers={headers} dataRows={dataRows} mapping={mapping} suggested={suggested}
+                            needed={needed} onChange={changeMapping} onConfirm={() => setConfirmed(true)}
+                        />
+                    )}
+                    {numericPhones && !file.isCsv && (
+                        <div className="alert alert-warning py-2 mt-3 mb-0">
+                            Some mobile numbers are stored as numbers in Excel, so any leading 0 or + has already been
+                            lost. Check numbers that look wrong.
+                        </div>
+                    )}
+                </SectionCard>
+            )}
+
+            {confirmed && (
+                <>
+                    <div className="row g-3 mb-4">
+                        {[
+                            ["Total rows", rows.length],
+                            ["Valid rows", valid],
+                            ["Invalid rows", rows.length - valid],
+                            ["Opened in WhatsApp", openedCount],
+                        ].map(([title, value]) => (
+                            <div className="col-6 col-md-3" key={title} data-testid={`count-${title}`}>
+                                <SummaryCard title={title} value={value} />
+                            </div>
+                        ))}
+                    </div>
+
+                    <SectionCard title="4. Review and open chats">
+                        <div className="alert alert-info py-2">
+                            Review the message in WhatsApp and press Send. Opening a chat does not send the message.
+                        </div>
+
+                        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                            <div className="small" data-testid="consent-summary">
+                                <strong>WhatsApp consent:</strong> {consentCounts.join(", ") || "no numbers to check"}.
+                                Only numbers with a recorded opt-in can be opened.
+                            </div>
+                            <button
+                                type="button" className="btn btn-outline-secondary btn-sm"
+                                disabled={consent.checking || phones.length === 0}
+                                onClick={() => { setRecheckNotice(false); consent.recheck(); }}
+                            >
+                                Re-check consent
+                            </button>
+                        </div>
+
+                        {consent.checking && (
+                            <div className="alert alert-light border py-2" role="status">
+                                Checking WhatsApp consent...
+                            </div>
+                        )}
+
+                        {consent.problem && (
+                            <div className="alert alert-danger py-2" role="alert">{consent.problem}</div>
+                        )}
+
+                        {recheckNotice && (
+                            <div className="alert alert-warning py-2" role="alert">
+                                Consent was last checked more than 5 minutes ago, so it is being checked again. Nothing
+                                was opened - click again when the check finishes.
+                            </div>
+                        )}
+
+                        {popupBlocked && (
+                            <div className="alert alert-danger py-2" role="alert">
+                                Your browser blocked the WhatsApp window. Allow pop-ups for this site, then click again.
+                            </div>
+                        )}
+
+                        {rows.some((r) => r.rowNumber === lastOpened && r.opened) && !popupBlocked && (
+                            <div className="alert alert-success py-2" role="status">
+                                Row {lastOpened}: Opened in WhatsApp — send manually.
+                            </div>
+                        )}
+
+                        {next ? (
+                            <div className="border rounded p-3 mb-3" data-testid="next-row">
+                                <div className="fw-semibold">
+                                    Next: row {next.rowNumber} · {next.name || "No name"} · +{next.phone}
+                                </div>
+                                {next.duplicateOf && (
+                                    <div className="small text-warning-emphasis">
+                                        Same message to the same number as row {next.duplicateOf}.
+                                    </div>
+                                )}
+                                <div className="my-2 text-break" style={{ whiteSpace: "pre-wrap" }}>{next.message}</div>
+                                <button type="button" className="btn btn-success me-2" onClick={() => openChat(next)}>
+                                    <i className="bi bi-whatsapp me-2"></i>Open next chat
+                                </button>
+                                <button
+                                    type="button" className="btn btn-outline-secondary me-2"
+                                    onClick={() => setViewing(next.rowNumber)}
+                                >
+                                    Edit message
+                                </button>
+                                <button
+                                    type="button" className="btn btn-outline-secondary" disabled={pending.length < 2}
+                                    onClick={() => setCursor(next.rowNumber + 1)}
+                                >
+                                    Move to next row
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="alert alert-light border">
+                                {valid === 0 && "No row is ready to open. See the reasons in the table."}
+                                {valid > 0 && consent.checking && "Rows can be opened once consent has been checked."}
+                                {valid > 0 && !consent.checking && openable.length === 0
+                                    && "No row can be opened: none of the complete rows has a recorded WhatsApp opt-in."}
+                                {openable.length > 0 && "Every row that can be opened has been opened or skipped."}
+                            </div>
+                        )}
+
+                        <MessageTable
+                            rows={rows} typeLabel={typeLabel} onOpen={openChat}
+                            onView={setViewing} onSkip={toggleSkip}
+                        />
+                    </SectionCard>
+                </>
+            )}
+
+            {viewed && (
+                <MessageModal
+                    row={viewed} onClose={() => setViewing(null)}
+                    onSave={(text) => saveEdit(viewed.rowNumber, text)}
+                    onRevert={() => saveEdit(viewed.rowNumber, undefined)}
+                />
+            )}
+        </>
+    );
+}
+
+export default function WhatsAppMessages() {
+
+    // Reset = a brand new Session, so no piece of the old one can survive.
+    const [session, setSession] = useState(0);
+
+    return (
+        <>
+            <PageHeader
+                title="WhatsApp Messages"
+                subtitle="Upload an Excel export, select a message type, review each message and open WhatsApp to send it manually."
+            />
+            <Session key={session} onReset={() => setSession((s) => s + 1)} />
+        </>
+    );
+}
