@@ -1,15 +1,18 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import PageHeader from "../components/PageHeader";
 import SectionCard from "../components/ui/SectionCard";
 import SummaryCard from "../components/ui/SummaryCard";
 import EmptyState from "../components/ui/EmptyState";
+import AmcOpportunityPicker from "../components/whatsappMessages/AmcOpportunityPicker";
 import ColumnMapping from "../components/whatsappMessages/ColumnMapping";
 import FormatGuide from "../components/whatsappMessages/FormatGuide";
 import MessageTable from "../components/whatsappMessages/MessageTable";
 import MessageModal from "../components/whatsappMessages/MessageModal";
 import useWhatsAppConsent from "../hooks/useWhatsAppConsent";
 import { SpreadsheetError, readSpreadsheet } from "../services/spreadsheetReader";
+import { getWhatsAppMessagesConfig, lookupAmcOpportunities } from "../services/whatsappMessagesService";
+import { AMC_CRM_TEMPLATE, AMC_DATA_MAX_AGE_MS, buildAmcSheet } from "../utils/clickToChat/amc";
 import { CONSENT, mayOpen } from "../utils/clickToChat/consent";
 import { FIELDS, extraVariables, suggestMapping } from "../utils/clickToChat/fields";
 import { buildWhatsAppUrl, cleanCountryCode } from "../utils/clickToChat/phone";
@@ -31,10 +34,22 @@ function allHeaders(sheet, headerIndex) {
 
 const chatKey = (row) => `${row.phone}\n${row.message}`;
 
+// "crm": AMC reminders from the CRM's AMC Opportunities instead of a file.
+const templatesFor = (source) => (source === "crm"
+    ? { ...defaultTemplates(), amc: AMC_CRM_TEMPLATE }
+    : defaultTemplates());
+
+function crmFailure(error) {
+    const status = error?.response?.status;
+    if (status === 401) return "Your session has expired. Sign in again, then retry.";
+    if (status === 403) return "You don't have permission to load AMC Opportunities.";
+    return "The AMC Opportunities could not be loaded from the CRM. Check your connection, then retry.";
+}
+
 // Everything about one upload. All of it lives in this component's memory:
 // nothing is written to browser storage, and only the mobile numbers are sent
 // to the server (to check consent). Reset (or leaving the page) discards it.
-function Session({ onReset }) {
+function Session({ onReset, source = "file" }) {
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -47,9 +62,18 @@ function Session({ onReset }) {
     const [confirmed, setConfirmed] = useState(false);
 
     const [type, setType] = useState("registered");
-    const [templates, setTemplates] = useState(defaultTemplates);
+    const [templates, setTemplates] = useState(() => templatesFor(source));
     const [countryCode, setCountryCode] = useState("91");
     const [surveyUrl, setSurveyUrl] = useState("");
+    // the administrator's default survey link (see the backend's config)
+    const [surveyDefault, setSurveyDefault] = useState({ loaded: false, url: "", problem: "" });
+
+    // AMC reminders from the CRM: ids chosen, when the data was read, notices
+    const [crmIds, setCrmIds] = useState([]);
+    const [crmLoadedAt, setCrmLoadedAt] = useState(0);
+    const [crmBusy, setCrmBusy] = useState(false);
+    const [crmNotice, setCrmNotice] = useState("");
+    const isCrm = source === "crm";
 
     const [edits, setEdits] = useState({}); // { type: { rowNumber: text } }
     const [opened, setOpened] = useState({}); // { "type:rowNumber": what was opened }
@@ -58,6 +82,23 @@ function Session({ onReset }) {
     const [viewing, setViewing] = useState(null);
     const [lastOpened, setLastOpened] = useState(null);
     const [recheckNotice, setRecheckNotice] = useState(false);
+
+    useEffect(() => {
+
+        let live = true;
+
+        getWhatsAppMessagesConfig()
+            .then((config) => {
+                if (!live) return;
+                setSurveyDefault({ loaded: true, url: config?.surveyUrl || "", problem: config?.surveyUrlProblem || "" });
+                // typed text is never overwritten
+                if (config?.surveyUrl) setSurveyUrl((typed) => typed || config.surveyUrl);
+            })
+            .catch(() => live && setSurveyDefault({ loaded: true, url: "", problem: "" }));
+
+        return () => { live = false; };
+
+    }, []);
 
     const sheet = file?.sheets[sheetIndex];
     const headers = useMemo(() => (sheet ? allHeaders(sheet, headerIndex) : []), [sheet, headerIndex]);
@@ -127,6 +168,52 @@ function Session({ onReset }) {
         setMapping(suggestMapping(allHeaders(sheets[nextSheet], nextHeader)));
     }
 
+    // Reads the chosen Opportunities from the CRM again and rebuilds the rows.
+    // Anything typed into a message is dropped: it was written for old data.
+    async function loadCrm(ids, { refreshing = false } = {}) {
+
+        setCrmBusy(true);
+        setError("");
+        setCrmNotice("");
+
+        try {
+            const result = await lookupAmcOpportunities(ids);
+
+            if (!result.sourceAvailable) {
+                setError(`The AMC list is not available: ${result.sourceMessage}`);
+                return;
+            }
+
+            const { file: crmFile, mapping: crmMapping } = buildAmcSheet(result.content, result.missingIds || []);
+
+            clearRowState();
+            setFile(crmFile);
+            setSheetIndex(0);
+            setHeaderIndex(0);
+            setMapping(crmMapping);
+            setType("amc");
+            setCrmIds(ids);
+            setCrmLoadedAt(Date.now());
+            setConfirmed(true);
+
+            const gone = (result.missingIds || []).length;
+            setCrmNotice(
+                (refreshing ? "Refreshed from the CRM. Edited messages were reset. " : "")
+                + (gone ? `${gone} selected Opportunit${gone === 1 ? "y is" : "ies are"} no longer in the AMC list.` : ""));
+        } catch (e) {
+            setError(crmFailure(e));
+        } finally {
+            setCrmBusy(false);
+        }
+    }
+
+    function changeCrmSelection() {
+        clearRowState();
+        setFile(null);
+        setCrmIds([]);
+        setCrmNotice("");
+    }
+
     async function chooseFile(picked) {
 
         if (!picked) return;
@@ -168,6 +255,13 @@ function Session({ onReset }) {
 
         // Checked here too, not only by disabling buttons.
         if (!mayOpen(row) || row.skipped) return;
+
+        // CRM data goes stale like consent does: read it again and ask for
+        // another click, never wait for the server after the click.
+        if (isCrm && !(Date.now() - crmLoadedAt <= AMC_DATA_MAX_AGE_MS)) {
+            loadCrm(crmIds, { refreshing: true });
+            return;
+        }
 
         // Consent has to be known before window.open: waiting for the server
         // after the click would get the window blocked as a pop-up.
@@ -211,6 +305,38 @@ function Session({ onReset }) {
         <>
             {error && <div className="alert alert-danger" role="alert">{error}</div>}
 
+            {isCrm && (
+                <SectionCard
+                    title="1. Choose AMC Opportunities"
+                    actions={file && (
+                        <>
+                            <button
+                                type="button" className="btn btn-outline-secondary btn-sm me-2" disabled={crmBusy}
+                                onClick={() => loadCrm(crmIds, { refreshing: true })}
+                            >
+                                Refresh from CRM
+                            </button>
+                            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={changeCrmSelection}>
+                                Change selection
+                            </button>
+                        </>
+                    )}
+                >
+                    {!file ? (
+                        <AmcOpportunityPicker onUse={(ids) => loadCrm(ids)} busy={crmBusy} />
+                    ) : (
+                        <div className="small" data-testid="amc-source-summary">
+                            {crmIds.length} AMC Opportunit{crmIds.length === 1 ? "y" : "ies"} read from the CRM at{" "}
+                            {new Date(crmLoadedAt).toLocaleTimeString()}. Phone numbers, names, dates and products come
+                            from the CRM records; correct them there, then refresh.
+                        </div>
+                    )}
+                    {crmBusy && <div className="alert alert-info mt-3 mb-0" role="status">Reading the CRM...</div>}
+                    {crmNotice && <div className="alert alert-warning mt-3 mb-0" role="status">{crmNotice}</div>}
+                </SectionCard>
+            )}
+
+            {!isCrm && (<>
             <SectionCard
                 title="1. Upload the Excel export"
                 actions={file && (
@@ -269,8 +395,9 @@ function Session({ onReset }) {
             </SectionCard>
 
             <FormatGuide />
+            </>)}
 
-            {!file && !loading && (
+            {!isCrm && !file && !loading && (
                 <EmptyState
                     icon="bi-file-earmark-spreadsheet"
                     title="No file loaded"
@@ -284,7 +411,7 @@ function Session({ onReset }) {
                         <div className="col-md-5 mb-3">
                             <label className="form-label" htmlFor="wa-type">Message type</label>
                             <select
-                                id="wa-type" className="form-select" value={type}
+                                id="wa-type" className="form-select" value={type} disabled={isCrm}
                                 onChange={(e) => { setType(e.target.value); setCursor(0); setLastOpened(null); }}
                             >
                                 {MESSAGE_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
@@ -312,7 +439,18 @@ function Session({ onReset }) {
                                     id="wa-survey" type="url" className="form-control" placeholder="https://..."
                                     value={surveyUrl} onChange={(e) => setSurveyUrl(e.target.value)}
                                 />
-                                <div className="form-text">Used where a row has no survey URL of its own.</div>
+                                <div className="form-text">
+                                    Used where a row has no survey URL of its own.
+                                    {surveyDefault.loaded && surveyDefault.url && surveyUrl === surveyDefault.url
+                                        && " This is the default set by your administrator."}
+                                </div>
+                                {surveyDefault.loaded && !surveyDefault.url && (
+                                    <div className="form-text text-warning-emphasis" data-testid="survey-default-missing">
+                                        {surveyDefault.problem
+                                            ? `The configured default survey link cannot be used: ${surveyDefault.problem}`
+                                            : "No default survey link is configured. Paste the Google Forms responder link here, or ask an administrator to set it."}
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>
@@ -337,7 +475,7 @@ function Session({ onReset }) {
                         </div>
                         <button
                             type="button" className="btn btn-link btn-sm p-0"
-                            onClick={() => setTemplates((p) => ({ ...p, [type]: defaultTemplates()[type] }))}
+                            onClick={() => setTemplates((p) => ({ ...p, [type]: templatesFor(source)[type] }))}
                         >
                             Restore default wording
                         </button>
@@ -360,7 +498,7 @@ function Session({ onReset }) {
                 </SectionCard>
             )}
 
-            {file && (
+            {file && !isCrm && (
                 <SectionCard
                     title="3. Columns"
                     actions={confirmed && (
@@ -497,7 +635,7 @@ function Session({ onReset }) {
                         )}
 
                         <MessageTable
-                            rows={rows} typeLabel={typeLabel} onOpen={openChat}
+                            rows={rows} typeLabel={typeLabel} onOpen={openChat} crm={isCrm}
                             onView={setViewing} onSkip={toggleSkip}
                         />
                     </SectionCard>
@@ -519,14 +657,34 @@ export default function WhatsAppMessages() {
 
     // Reset = a brand new Session, so no piece of the old one can survive.
     const [session, setSession] = useState(0);
+    const [source, setSource] = useState("file");
+
+    function chooseSource(next) {
+        setSource(next);
+        setSession((s) => s + 1);
+    }
 
     return (
         <>
             <PageHeader
                 title="WhatsApp Messages"
-                subtitle="Upload an Excel export, select a message type, review each message and open WhatsApp to send it manually."
+                subtitle="Upload an Excel export, or pick AMC Opportunities from the CRM. Review each message and open WhatsApp to send it manually."
             />
-            <Session key={session} onReset={() => setSession((s) => s + 1)} />
+            <div className="btn-group mb-3" role="group" aria-label="Where the messages come from">
+                {[
+                    ["file", "Upload a spreadsheet"],
+                    ["crm", "AMC Reminders from CRM"],
+                ].map(([key, label]) => (
+                    <button
+                        key={key} type="button" aria-pressed={source === key}
+                        className={`btn btn-sm ${source === key ? "btn-primary" : "btn-outline-primary"}`}
+                        onClick={() => source !== key && chooseSource(key)}
+                    >
+                        {label}
+                    </button>
+                ))}
+            </div>
+            <Session key={session} source={source} onReset={() => setSession((s) => s + 1)} />
         </>
     );
 }

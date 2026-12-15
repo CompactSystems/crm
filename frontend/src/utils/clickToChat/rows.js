@@ -3,7 +3,9 @@
 
 import { FIELDS } from "./fields";
 import { normalizePhone } from "./phone";
-import { fieldForPlaceholder, fillTemplate, hasBrokenPlaceholder, isWebUrl, placeholdersIn } from "./templates";
+import {
+    fieldForPlaceholder, fillTemplate, hasBrokenPlaceholder, placeholdersIn, surveyUrlProblem,
+} from "./templates";
 
 export const MAX_MESSAGE_LENGTH = 4000;
 
@@ -83,8 +85,9 @@ function buildRow(source, options) {
 
         if (field === "survey_url") {
             value = value || surveyUrl.trim();
-            if (value && !isWebUrl(value)) {
-                templateErrors.push("Survey URL must start with http:// or https://");
+            const problem = value ? surveyUrlProblem(value) : "";
+            if (problem) {
+                templateErrors.push(problem);
                 continue;
             }
         }
@@ -113,7 +116,8 @@ function buildRow(source, options) {
         ? (/\{\{|\}\}/.test(edit) ? ["The edited message still contains {{ }}"] : [])
         : templateErrors;
 
-    const errors = [...(phoneError ? [phoneError] : []), ...messageErrors];
+    // problems found before the template is even looked at (CRM rows only)
+    const errors = [...(source.problems || []), ...(phoneError ? [phoneError] : []), ...messageErrors];
 
     if (!message.trim()) errors.push("The message is empty");
     if (message.length > MAX_MESSAGE_LENGTH) errors.push(`The message is longer than ${MAX_MESSAGE_LENGTH} characters`);

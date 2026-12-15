@@ -43,6 +43,18 @@ export const FIELDS = [
         aliases: [["amc expiry", "amc expiry date", "amc end date", "amc due date"]],
     },
     {
+        key: "amc_from", label: "AMC start date", type: "date",
+        aliases: [["amc from", "amc from date", "amc start", "amc start date"]],
+    },
+    {
+        key: "amc_to", label: "AMC end date", type: "date",
+        aliases: [["amc to", "amc to date"]],
+    },
+    {
+        key: "amc_products", label: "AMC products",
+        aliases: [["amc products", "amc product"]],
+    },
+    {
         key: "survey_url", label: "Survey URL",
         aliases: [["survey url", "survey link", "feedback url", "feedback link"]],
     },

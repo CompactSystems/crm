@@ -52,3 +52,22 @@ export function isWebUrl(value) {
         return false;
     }
 }
+
+// Why a survey link may not go to a customer, or "" when it may. Beyond being a
+// web address: a Google Forms EDITOR link (.../forms/d/<id>/edit) opens a sign-in
+// or permission page for a customer, so only the responder link will do.
+export function surveyUrlProblem(value) {
+
+    if (!isWebUrl(value)) return "Survey URL must start with http:// or https://";
+
+    try {
+        const { hostname, pathname } = new URL(value);
+        if (/(^|\.)docs\.google\.com$/i.test(hostname) && /^\/forms\/.*\/edit\/?$/i.test(pathname)) {
+            return "The survey link is the form's editor link. Use the responder link (Send > Link, ending /viewform)";
+        }
+    } catch {
+        return "Survey URL must start with http:// or https://";
+    }
+
+    return "";
+}
