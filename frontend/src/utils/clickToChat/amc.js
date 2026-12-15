@@ -121,3 +121,37 @@ export function buildAmcSheet(opportunities, missingIds = []) {
 // How long loaded CRM data is trusted before it is read again, ahead of opening
 // a chat (same idea as the opt-out answer's 5 minutes).
 export const AMC_DATA_MAX_AGE_MS = 10 * 60 * 1000;
+
+// While the page is open and visible the chosen records are re-read once they
+// are this old, so they are normally fresh by the time anyone clicks Open.
+export const AMC_AUTO_REFRESH_MS = 8 * 60 * 1000;
+
+const sameData = (a, b) => JSON.stringify([a.cells.map((c) => c.text), a.problems]) ===
+    JSON.stringify([b.cells.map((c) => c.text), b.problems]);
+
+// After a re-read: what the employee did to a message (an edit, or having
+// opened its chat) stays only for an Opportunity whose data is unchanged.
+// Anything else was written for old data, so it is dropped.
+// edits: { [rowNumber]: text } (AMC type); opened: { "amc:<row>": chatKey }.
+export function carryOver(oldRows, newRows, edits, opened, type = "amc") {
+
+    const kept = { edits: {}, opened: {}, changed: 0 };
+    const fresh = new Map(newRows.filter((r) => r.opportunityId != null).map((r) => [r.opportunityId, r]));
+
+    for (const old of oldRows.filter((r) => r.opportunityId != null)) {
+
+        const now = fresh.get(old.opportunityId);
+
+        if (!now || !sameData(old, now)) {
+            if (edits[old.rowNumber] !== undefined || opened[`${type}:${old.rowNumber}`] !== undefined) kept.changed += 1;
+            continue;
+        }
+
+        if (edits[old.rowNumber] !== undefined) kept.edits[now.rowNumber] = edits[old.rowNumber];
+        if (opened[`${type}:${old.rowNumber}`] !== undefined) {
+            kept.opened[`${type}:${now.rowNumber}`] = opened[`${type}:${old.rowNumber}`];
+        }
+    }
+
+    return kept;
+}

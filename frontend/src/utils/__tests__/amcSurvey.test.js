@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-    AMC_CRM_TEMPLATE, amcProblems, buildAmcSheet, formatAmcDate, formatProducts,
+    AMC_CRM_TEMPLATE, amcProblems, buildAmcSheet, carryOver, formatAmcDate, formatProducts,
 } from "../clickToChat/amc";
 import { buildRows } from "../clickToChat/rows";
 import { defaultTemplates, surveyUrlProblem } from "../clickToChat/templates";
@@ -162,5 +162,29 @@ describe("survey link rules", () => {
         expect(surveyUrlProblem("https://forms.gle/Abc123")).toBe("");
         // behaviour that already existed for CSV uploads
         expect(surveyUrlProblem("https://example.com/my-survey")).toBe("");
+    });
+});
+
+describe("keeping work across a re-read", () => {
+
+    const rowsOf = (opps) => buildAmcSheet(opps).file.sheets[0].rows.slice(1);
+
+    it("keeps edits and 'opened' only for Opportunities whose data is unchanged", () => {
+        const before = rowsOf([opp({ id: 1 }), opp({ id: 2 })]);
+        const after = rowsOf([opp({ id: 2 }), opp({ id: 1, amcTo: "2028-01-01" })]); // reordered, 1 changed
+
+        const kept = carryOver(before, after, { 2: "edit one", 3: "edit two" }, { "amc:2": "k1", "amc:3": "k2" });
+
+        // Opportunity 2 moved from row 3 to row 2; Opportunity 1 changed
+        expect(kept.edits).toEqual({ 2: "edit two" });
+        expect(kept.opened).toEqual({ "amc:2": "k2" });
+        expect(kept.changed).toBe(1);
+    });
+
+    it("drops work for an Opportunity that is no longer there", () => {
+        const before = rowsOf([opp({ id: 1 })]);
+        const kept = carryOver(before, [], { 2: "x" }, {});
+        expect(kept.edits).toEqual({});
+        expect(kept.changed).toBe(1);
     });
 });

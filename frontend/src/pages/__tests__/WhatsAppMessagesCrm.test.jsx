@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import WhatsAppMessages from "../WhatsAppMessages";
@@ -17,7 +17,7 @@ const opp = (id, over = {}) => ({
 
 const page = (content, over = {}) => ({
     data: {
-        sourceAvailable: true, sourceName: "Hyd AMC Support", sourceMessage: null, content, missingIds: [],
+        sourceAvailable: true, sourceName: "hyd amc - support", sourceMessage: null, content, missingIds: [],
         page: 0, size: 25, totalElements: content.length, totalPages: 1, ...over,
     },
 });
@@ -46,7 +46,7 @@ function respond() {
 beforeEach(() => {
     open = vi.spyOn(window, "open").mockImplementation(() => ({}));
     consent = () => "UNKNOWN";
-    survey = () => Promise.resolve({ data: { surveyUrl: "", surveyUrlProblem: null, amcSourceName: "Hyd AMC Support" } });
+    survey = () => Promise.resolve({ data: { surveyUrl: "", surveyUrlProblem: null, amcSourceName: "hyd amc - support" } });
     list = () => Promise.resolve(page([opp(1), opp(2, { products: ["Online UPS 10kVA", "Servo Stabilizer"] })]));
     lookup = (ids) => Promise.resolve(page([opp(1), opp(2, { products: ["Online UPS 10kVA", "Servo Stabilizer"] })]
         .filter((o) => ids.includes(o.id))));
@@ -157,17 +157,17 @@ describe("AMC reminders from the CRM", () => {
         list = () => Promise.resolve(page([]));
         renderPage();
         openCrm();
-        expect(await screen.findByText(/no AMC Opportunities assigned to Hyd AMC Support/i)).toBeTruthy();
+        expect(await screen.findByText(/no AMC Opportunities assigned to hyd amc - support/i)).toBeTruthy();
         expect(screen.getByRole("button", { name: /^Prepare/ }).disabled).toBe(true);
     });
 
     it("explains an unavailable source employee", async () => {
         list = () => Promise.resolve(page([], {
-            sourceAvailable: false, sourceMessage: "No employee named \"Hyd AMC Support\" exists in the CRM.",
+            sourceAvailable: false, sourceMessage: "No employee named \"hyd amc - support\" exists in the CRM.",
         }));
         renderPage();
         openCrm();
-        expect(await screen.findByText(/No employee named "Hyd AMC Support" exists/)).toBeTruthy();
+        expect(await screen.findByText(/No employee named "hyd amc - support" exists/)).toBeTruthy();
     });
 
     it("shows a retry when the CRM request fails, and recovers", async () => {
@@ -235,20 +235,74 @@ describe("AMC reminders from the CRM", () => {
         expect(screen.getByRole("button", { name: "Open WhatsApp for row 2" }).disabled).toBe(false);
     });
 
-    it("reads stale CRM data again instead of opening a chat from it", async () => {
+    const reads = () => api.post.mock.calls.filter(([url]) => url === "/whatsapp-messages/amc-opportunities/lookup").length;
+
+    it("re-reads the chosen records by itself before they go stale, so Open works first time", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        await prepared(["Select AMC - Customer 1"]);
+        expect(reads()).toBe(1);
+
+        await act(async () => { vi.advanceTimersByTime(9 * 60 * 1000); });
+
+        await waitFor(() => expect(reads()).toBe(2), { timeout: 8000 });
+        expect(await screen.findByText(/Refreshed from the CRM/)).toBeTruthy();
+        expect(open).not.toHaveBeenCalled();
+
+        await screen.findByTestId("next-row");
+        // the opt-out answer is asked for again too, then Open is usable at once
+        const asked = () => api.post.mock.calls.filter(([url]) => url === "/whatsapp-consent/lookup").length;
+        await waitFor(() => expect(asked()).toBeGreaterThanOrEqual(2), { timeout: 8000 });
+        await waitFor(() => expect(screen.getByRole("button", { name: "Open WhatsApp for row 2" }).disabled).toBe(false), { timeout: 8000 });
+        fireEvent.click(screen.getByRole("button", { name: "Open WhatsApp for row 2" }));
+        expect(open).toHaveBeenCalledTimes(1);
+    }, 20000);
+
+    it("shows changed CRM data after the re-read, and says which messages were rebuilt", async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         await prepared(["Select AMC - Customer 1"]);
 
-        const reads = () => api.post.mock.calls.filter(([url]) => url === "/whatsapp-messages/amc-opportunities/lookup").length;
+        // an edit made before the CRM record changes
+        fireEvent.click(screen.getByLabelText("View or edit message for row 2"));
+        fireEvent.change(within(await screen.findByRole("dialog")).getByRole("textbox"), { target: { value: "Dear Person 1, my own words" } });
+        fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+
+        lookup = () => Promise.resolve(page([opp(1, { amcTo: "2028-03-31" })]));
+        await act(async () => { vi.advanceTimersByTime(9 * 60 * 1000); });
+        await waitFor(() => expect(reads()).toBe(2), { timeout: 8000 });
+
+        expect(await screen.findByText(/1 message was rebuilt because the CRM data changed/)).toBeTruthy();
+        expect((await screen.findByTestId("next-row")).textContent).toContain("31 March 2028");
+    }, 20000);
+
+    it("keeps an edit when the Opportunity did not change", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        await prepared(["Select AMC - Customer 1"]);
+
+        fireEvent.click(screen.getByLabelText("View or edit message for row 2"));
+        fireEvent.change(within(await screen.findByRole("dialog")).getByRole("textbox"), { target: { value: "Dear Person 1, my own words" } });
+        fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+
+        await act(async () => { vi.advanceTimersByTime(9 * 60 * 1000); });
+        await waitFor(() => expect(reads()).toBe(2), { timeout: 8000 });
+
+        expect(await screen.findByText(/Refreshed from the CRM/)).toBeTruthy();
+        expect((await screen.findByTestId("next-row")).textContent).toContain("my own words");
+    }, 20000);
+
+    it("never opens a chat from stale data: a hidden tab is refreshed on the click instead", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+        await prepared(["Select AMC - Customer 1"]);
+
+        await act(async () => { vi.advanceTimersByTime(11 * 60 * 1000); });
         expect(reads()).toBe(1);
 
-        act(() => { vi.advanceTimersByTime(11 * 60 * 1000); });
+        visibility.mockReturnValue("visible");
         fireEvent.click(screen.getByRole("button", { name: "Open WhatsApp for row 2" }));
 
         expect(open).not.toHaveBeenCalled();
-        await waitFor(() => expect(reads()).toBe(2));
-        expect(await screen.findByText(/Refreshed from the CRM/)).toBeTruthy();
-    });
+        await waitFor(() => expect(reads()).toBe(2), { timeout: 8000 });
+    }, 20000);
 
     it("locks the message type to AMC Reminder", async () => {
         await prepared();

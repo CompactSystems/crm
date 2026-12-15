@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import PageHeader from "../components/PageHeader";
 import SectionCard from "../components/ui/SectionCard";
@@ -12,7 +12,9 @@ import MessageModal from "../components/whatsappMessages/MessageModal";
 import useWhatsAppConsent from "../hooks/useWhatsAppConsent";
 import { SpreadsheetError, readSpreadsheet } from "../services/spreadsheetReader";
 import { getWhatsAppMessagesConfig, lookupAmcOpportunities } from "../services/whatsappMessagesService";
-import { AMC_CRM_TEMPLATE, AMC_DATA_MAX_AGE_MS, buildAmcSheet } from "../utils/clickToChat/amc";
+import {
+    AMC_AUTO_REFRESH_MS, AMC_CRM_TEMPLATE, AMC_DATA_MAX_AGE_MS, buildAmcSheet, carryOver,
+} from "../utils/clickToChat/amc";
 import { CONSENT, mayOpen } from "../utils/clickToChat/consent";
 import { FIELDS, extraVariables, suggestMapping } from "../utils/clickToChat/fields";
 import { buildWhatsAppUrl, cleanCountryCode } from "../utils/clickToChat/phone";
@@ -127,6 +129,38 @@ function Session({ onReset, source = "file" }) {
         [built]);
     const consent = useWhatsAppConsent(phones);
 
+    // The newest state, for the timer below (which outlives a render).
+    const latest = useRef({});
+    const crmReading = useRef(false);
+    // layout effect: the timer must never see a render that is already on screen
+    useLayoutEffect(() => {
+        latest.current = { crmBusy, crmLoadedAt, crmIds, viewing, loadCrm, consent, phoneCount: phones.length };
+    });
+    const crmActive = isCrm && Boolean(file);
+
+    useEffect(() => {
+
+        if (!crmActive) return undefined;
+
+        const timer = setInterval(() => {
+
+            const now = latest.current;
+
+            // never in a hidden tab, nor while a read or a message edit is in progress
+            if (document.visibilityState !== "visible" || now.crmBusy || now.viewing !== null) return;
+
+            // The opt-out answer ages too; ask again so Open needs no second click.
+            if (now.consent.isExpired() && !now.consent.checking && now.phoneCount > 0) now.consent.recheck();
+
+            if (Date.now() - now.crmLoadedAt > AMC_AUTO_REFRESH_MS) {
+                now.loadCrm(now.crmIds, { refreshing: true });
+            }
+        }, 30 * 1000);
+
+        return () => clearInterval(timer);
+
+    }, [crmActive]);
+
     const rows = built.map((r) => ({
         ...r,
         consent: r.phone ? consent.statusOf(`+${r.phone}`) : null,
@@ -172,6 +206,10 @@ function Session({ onReset, source = "file" }) {
     // Anything typed into a message is dropped: it was written for old data.
     async function loadCrm(ids, { refreshing = false } = {}) {
 
+        // one read at a time, whoever asks (button, timer or a stale click)
+        if (crmReading.current) return;
+        crmReading.current = true;
+
         setCrmBusy(true);
         setError("");
         setCrmNotice("");
@@ -186,6 +224,11 @@ function Session({ onReset, source = "file" }) {
 
             const { file: crmFile, mapping: crmMapping } = buildAmcSheet(result.content, result.missingIds || []);
 
+            // A re-read keeps what was done to rows whose data did not change.
+            const kept = refreshing && file
+                ? carryOver(file.sheets[0].rows.slice(1), crmFile.sheets[0].rows.slice(1), edits.amc || {}, opened)
+                : { edits: {}, opened: {}, changed: 0 };
+
             clearRowState();
             setFile(crmFile);
             setSheetIndex(0);
@@ -195,14 +238,21 @@ function Session({ onReset, source = "file" }) {
             setCrmIds(ids);
             setCrmLoadedAt(Date.now());
             setConfirmed(true);
+            setEdits({ amc: kept.edits });
+            setOpened(kept.opened);
 
             const gone = (result.missingIds || []).length;
             setCrmNotice(
-                (refreshing ? "Refreshed from the CRM. Edited messages were reset. " : "")
+                (refreshing
+                    ? `Refreshed from the CRM. ${kept.changed
+                        ? `${kept.changed} message${kept.changed === 1 ? " was" : "s were"} rebuilt because the CRM data changed - review ${kept.changed === 1 ? "it" : "them"} again. `
+                        : ""}Nothing was opened or sent. `
+                    : "")
                 + (gone ? `${gone} selected Opportunit${gone === 1 ? "y is" : "ies are"} no longer in the AMC list.` : ""));
         } catch (e) {
             setError(crmFailure(e));
         } finally {
+            crmReading.current = false;
             setCrmBusy(false);
         }
     }
