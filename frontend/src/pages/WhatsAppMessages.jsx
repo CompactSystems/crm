@@ -5,17 +5,21 @@ import SectionCard from "../components/ui/SectionCard";
 import SummaryCard from "../components/ui/SummaryCard";
 import EmptyState from "../components/ui/EmptyState";
 import AmcOpportunityPicker from "../components/whatsappMessages/AmcOpportunityPicker";
+import FollowUpPicker from "../components/whatsappMessages/FollowUpPicker";
 import ColumnMapping from "../components/whatsappMessages/ColumnMapping";
 import FormatGuide from "../components/whatsappMessages/FormatGuide";
 import MessageTable from "../components/whatsappMessages/MessageTable";
 import MessageModal from "../components/whatsappMessages/MessageModal";
 import useWhatsAppConsent from "../hooks/useWhatsAppConsent";
 import { SpreadsheetError, readSpreadsheet } from "../services/spreadsheetReader";
-import { getWhatsAppMessagesConfig, lookupAmcOpportunities } from "../services/whatsappMessagesService";
+import {
+    getWhatsAppMessagesConfig, lookupAmcOpportunities, lookupFollowUpReminders,
+} from "../services/whatsappMessagesService";
 import {
     AMC_AUTO_REFRESH_MS, AMC_CRM_TEMPLATE, AMC_DATA_MAX_AGE_MS, buildAmcSheet, carryOver,
 } from "../utils/clickToChat/amc";
 import { CONSENT, mayOpen } from "../utils/clickToChat/consent";
+import { FOLLOWUP_TEMPLATE, FOLLOWUP_TYPE, buildFollowUpSheet } from "../utils/clickToChat/followups";
 import { FIELDS, extraVariables, suggestMapping } from "../utils/clickToChat/fields";
 import { buildWhatsAppUrl, cleanCountryCode } from "../utils/clickToChat/phone";
 import { buildRows, templateNeeds, unavailablePlaceholders } from "../utils/clickToChat/rows";
@@ -37,15 +41,45 @@ function allHeaders(sheet, headerIndex) {
 const chatKey = (row) => `${row.phone}\n${row.message}`;
 
 // "crm": AMC reminders from the CRM's AMC Opportunities instead of a file.
-const templatesFor = (source) => (source === "crm"
-    ? { ...defaultTemplates(), amc: AMC_CRM_TEMPLATE }
-    : defaultTemplates());
+// "followups": reminders from the caller's own CRM follow-ups.
+const templatesFor = (source) => {
+    if (source === "crm") return { ...defaultTemplates(), amc: AMC_CRM_TEMPLATE };
+    if (source === "followups") return { ...defaultTemplates(), [FOLLOWUP_TYPE.key]: FOLLOWUP_TEMPLATE };
+    return defaultTemplates();
+};
 
-function crmFailure(error) {
+// Everything that differs between the two CRM-backed sources; the flow around it
+// (preview, opt-out check, edits, refresh, opening chats) is shared.
+const CRM_SOURCES = {
+    crm: {
+        type: "amc", idKey: "opportunityId", plural: "AMC Opportunities", summaryId: "amc-source-summary",
+        title: "1. Choose AMC Opportunities",
+        lookup: lookupAmcOpportunities,
+        build: (result) => buildAmcSheet(result.content, result.missingIds || []),
+        problem: (result) => (result.sourceAvailable ? "" : `The AMC list is not available: ${result.sourceMessage}`),
+        denied: "You don't have permission to load AMC Opportunities.",
+        gone: (n) => `${n} selected Opportunit${n === 1 ? "y is" : "ies are"} no longer in the AMC list.`,
+        provenance: "Phone numbers, names, dates and products come from the CRM records; correct them there, then refresh.",
+        noun: (n) => `AMC Opportunit${n === 1 ? "y" : "ies"}`,
+    },
+    followups: {
+        type: FOLLOWUP_TYPE.key, idKey: "followUpId", plural: "follow-ups", summaryId: "followup-source-summary",
+        title: "1. Choose follow-ups",
+        lookup: lookupFollowUpReminders,
+        build: (result) => buildFollowUpSheet(result.content, result.missingIds || []),
+        problem: () => "",
+        denied: "You need permission to view follow-ups and to send WhatsApp messages to load them.",
+        gone: (n) => `${n} selected follow-up${n === 1 ? " is" : "s are"} no longer available to you.`,
+        provenance: "Names, phone numbers and status come from the CRM records; correct them there, then refresh. Your follow-up notes are never put into a message.",
+        noun: (n) => `follow-up${n === 1 ? "" : "s"}`,
+    },
+};
+
+function crmFailure(error, spec) {
     const status = error?.response?.status;
     if (status === 401) return "Your session has expired. Sign in again, then retry.";
-    if (status === 403) return "You don't have permission to load AMC Opportunities.";
-    return "The AMC Opportunities could not be loaded from the CRM. Check your connection, then retry.";
+    if (status === 403) return spec.denied;
+    return `The ${spec.plural} could not be loaded from the CRM. Check your connection, then retry.`;
 }
 
 // Everything about one upload. All of it lives in this component's memory:
@@ -75,7 +109,8 @@ function Session({ onReset, source = "file" }) {
     const [crmLoadedAt, setCrmLoadedAt] = useState(0);
     const [crmBusy, setCrmBusy] = useState(false);
     const [crmNotice, setCrmNotice] = useState("");
-    const isCrm = source === "crm";
+    const crmSpec = CRM_SOURCES[source];
+    const isCrm = Boolean(crmSpec);
 
     const [edits, setEdits] = useState({}); // { type: { rowNumber: text } }
     const [opened, setOpened] = useState({}); // { "type:rowNumber": what was opened }
@@ -109,7 +144,8 @@ function Session({ onReset, source = "file" }) {
     const extras = useMemo(() => extraVariables(headers), [headers]);
 
     const template = templates[type];
-    const typeLabel = MESSAGE_TYPES.find((t) => t.key === type).label;
+    const typeChoices = source === "followups" ? [FOLLOWUP_TYPE] : MESSAGE_TYPES;
+    const typeLabel = typeChoices.find((t) => t.key === type)?.label ?? "";
     const needs = templateNeeds(template, type);
     const needed = new Set(["phone", ...needs.map((n) => n.field)]);
     const unavailable = unavailablePlaceholders({ template, type, mapping, extras, surveyUrl });
@@ -202,7 +238,7 @@ function Session({ onReset, source = "file" }) {
         setMapping(suggestMapping(allHeaders(sheets[nextSheet], nextHeader)));
     }
 
-    // Reads the chosen Opportunities from the CRM again and rebuilds the rows.
+    // Reads the chosen records (AMC Opportunities or follow-ups) from the CRM again and rebuilds the rows.
     // Anything typed into a message is dropped: it was written for old data.
     async function loadCrm(ids, { refreshing = false } = {}) {
 
@@ -215,18 +251,21 @@ function Session({ onReset, source = "file" }) {
         setCrmNotice("");
 
         try {
-            const result = await lookupAmcOpportunities(ids);
+            const result = await crmSpec.lookup(ids);
 
-            if (!result.sourceAvailable) {
-                setError(`The AMC list is not available: ${result.sourceMessage}`);
+            const unavailable = crmSpec.problem(result);
+
+            if (unavailable) {
+                setError(unavailable);
                 return;
             }
 
-            const { file: crmFile, mapping: crmMapping } = buildAmcSheet(result.content, result.missingIds || []);
+            const { file: crmFile, mapping: crmMapping } = crmSpec.build(result);
 
             // A re-read keeps what was done to rows whose data did not change.
             const kept = refreshing && file
-                ? carryOver(file.sheets[0].rows.slice(1), crmFile.sheets[0].rows.slice(1), edits.amc || {}, opened)
+                ? carryOver(file.sheets[0].rows.slice(1), crmFile.sheets[0].rows.slice(1), edits[crmSpec.type] || {}, opened,
+                    crmSpec.type, crmSpec.idKey)
                 : { edits: {}, opened: {}, changed: 0 };
 
             clearRowState();
@@ -234,11 +273,11 @@ function Session({ onReset, source = "file" }) {
             setSheetIndex(0);
             setHeaderIndex(0);
             setMapping(crmMapping);
-            setType("amc");
+            setType(crmSpec.type);
             setCrmIds(ids);
             setCrmLoadedAt(Date.now());
             setConfirmed(true);
-            setEdits({ amc: kept.edits });
+            setEdits({ [crmSpec.type]: kept.edits });
             setOpened(kept.opened);
 
             const gone = (result.missingIds || []).length;
@@ -248,9 +287,9 @@ function Session({ onReset, source = "file" }) {
                         ? `${kept.changed} message${kept.changed === 1 ? " was" : "s were"} rebuilt because the CRM data changed - review ${kept.changed === 1 ? "it" : "them"} again. `
                         : ""}Nothing was opened or sent. `
                     : "")
-                + (gone ? `${gone} selected Opportunit${gone === 1 ? "y is" : "ies are"} no longer in the AMC list.` : ""));
+                + (gone ? crmSpec.gone(gone) : ""));
         } catch (e) {
-            setError(crmFailure(e));
+            setError(crmFailure(e, crmSpec));
         } finally {
             crmReading.current = false;
             setCrmBusy(false);
@@ -357,7 +396,7 @@ function Session({ onReset, source = "file" }) {
 
             {isCrm && (
                 <SectionCard
-                    title="1. Choose AMC Opportunities"
+                    title={crmSpec.title}
                     actions={file && (
                         <>
                             <button
@@ -373,12 +412,13 @@ function Session({ onReset, source = "file" }) {
                     )}
                 >
                     {!file ? (
-                        <AmcOpportunityPicker onUse={(ids) => loadCrm(ids)} busy={crmBusy} />
+                        source === "followups"
+                            ? <FollowUpPicker onUse={(ids) => loadCrm(ids)} busy={crmBusy} />
+                            : <AmcOpportunityPicker onUse={(ids) => loadCrm(ids)} busy={crmBusy} />
                     ) : (
-                        <div className="small" data-testid="amc-source-summary">
-                            {crmIds.length} AMC Opportunit{crmIds.length === 1 ? "y" : "ies"} read from the CRM at{" "}
-                            {new Date(crmLoadedAt).toLocaleTimeString()}. Phone numbers, names, dates and products come
-                            from the CRM records; correct them there, then refresh.
+                        <div className="small" data-testid={crmSpec.summaryId}>
+                            {crmIds.length} {crmSpec.noun(crmIds.length)} read from the CRM at{" "}
+                            {new Date(crmLoadedAt).toLocaleTimeString()}. {crmSpec.provenance}
                         </div>
                     )}
                     {crmBusy && <div className="alert alert-info mt-3 mb-0" role="status">Reading the CRM...</div>}
@@ -464,7 +504,7 @@ function Session({ onReset, source = "file" }) {
                                 id="wa-type" className="form-select" value={type} disabled={isCrm}
                                 onChange={(e) => { setType(e.target.value); setCursor(0); setLastOpened(null); }}
                             >
-                                {MESSAGE_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                                {typeChoices.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
                             </select>
                         </div>
                         <div className="col-md-3 mb-3">
@@ -686,6 +726,7 @@ function Session({ onReset, source = "file" }) {
 
                         <MessageTable
                             rows={rows} typeLabel={typeLabel} onOpen={openChat} crm={isCrm}
+                            recordLabel={source === "followups" ? "Follow-up" : undefined}
                             onView={setViewing} onSkip={toggleSkip}
                         />
                     </SectionCard>
@@ -718,12 +759,13 @@ export default function WhatsAppMessages() {
         <>
             <PageHeader
                 title="WhatsApp Messages"
-                subtitle="Upload an Excel export, or pick AMC Opportunities from the CRM. Review each message and open WhatsApp to send it manually."
+                subtitle="Upload an Excel export, or pick AMC Opportunities or your follow-ups from the CRM. Review each message and open WhatsApp to send it manually."
             />
             <div className="btn-group mb-3" role="group" aria-label="Where the messages come from">
                 {[
                     ["file", "Upload a spreadsheet"],
                     ["crm", "AMC Reminders from CRM"],
+                    ["followups", "Follow-up Reminders from CRM"],
                 ].map(([key, label]) => (
                     <button
                         key={key} type="button" aria-pressed={source === key}

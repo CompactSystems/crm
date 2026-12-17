@@ -25,7 +25,9 @@ function matches(row, query) {
     return /^\d+$/.test(digits) && Boolean(row.phone?.includes(digits));
 }
 
-export default function MessageTable({ rows, typeLabel, onOpen, onView, onSkip, crm = false }) {
+// recordLabel: what the reference column is called for a CRM source
+// (default "Opportunity" for the AMC reminders).
+export default function MessageTable({ rows, typeLabel, onOpen, onView, onSkip, crm = false, recordLabel = "Opportunity" }) {
 
     const [search, setSearch] = useState("");
     const [filter, setFilter] = useState("all");
@@ -43,7 +45,7 @@ export default function MessageTable({ rows, typeLabel, onOpen, onView, onSkip, 
                 <div className="col-md-8">
                     <input
                         type="search" className="form-control" aria-label="Search rows"
-                        placeholder={crm ? "Search name, phone or Opportunity" : "Search name, phone or complaint number"}
+                        placeholder={crm ? `Search name, phone or ${recordLabel}` : "Search name, phone or complaint number"}
                         value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }}
                     />
                 </div>
@@ -65,7 +67,7 @@ export default function MessageTable({ rows, typeLabel, onOpen, onView, onSkip, 
                             <th>Contact person</th>
                             <th>Company</th>
                             <th>Phone</th>
-                            <th>{crm ? "Opportunity" : "Complaint no."}</th>
+                            <th>{crm ? recordLabel : "Complaint no."}</th>
                             <th>Message type</th>
                             <th style={{ minWidth: "220px" }}>Message preview</th>
                             <th style={{ minWidth: "160px" }}>{crm ? "CRM data check" : "Spreadsheet check"}</th>

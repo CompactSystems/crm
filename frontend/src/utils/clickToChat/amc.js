@@ -133,14 +133,16 @@ const sameData = (a, b) => JSON.stringify([a.cells.map((c) => c.text), a.problem
 // opened its chat) stays only for an Opportunity whose data is unchanged.
 // Anything else was written for old data, so it is dropped.
 // edits: { [rowNumber]: text } (AMC type); opened: { "amc:<row>": chatKey }.
-export function carryOver(oldRows, newRows, edits, opened, type = "amc") {
+// idKey: which row property holds the CRM record's id (the follow-up reminders
+// use "followUpId").
+export function carryOver(oldRows, newRows, edits, opened, type = "amc", idKey = "opportunityId") {
 
     const kept = { edits: {}, opened: {}, changed: 0 };
-    const fresh = new Map(newRows.filter((r) => r.opportunityId != null).map((r) => [r.opportunityId, r]));
+    const fresh = new Map(newRows.filter((r) => r[idKey] != null).map((r) => [r[idKey], r]));
 
-    for (const old of oldRows.filter((r) => r.opportunityId != null)) {
+    for (const old of oldRows.filter((r) => r[idKey] != null)) {
 
-        const now = fresh.get(old.opportunityId);
+        const now = fresh.get(old[idKey]);
 
         if (!now || !sameData(old, now)) {
             if (edits[old.rowNumber] !== undefined || opened[`${type}:${old.rowNumber}`] !== undefined) kept.changed += 1;
